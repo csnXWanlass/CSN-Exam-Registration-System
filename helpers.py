@@ -17,6 +17,11 @@ def get_current_user():
         return None
     return db.session.get(Users, int(user_id))
 
+def inject_user():
+    """Inject current user information into all Flask render templates"""
+    user = get_current_user()
+    return {"user": user}
+
 def parse_date(text):
     """Turn text like '2026-10-14' into a date. Return None if it isn't one."""
     try:

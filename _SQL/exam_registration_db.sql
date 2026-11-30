@@ -242,9 +242,9 @@ BEGIN
         WHERE session_id = p_session_id;
 
         -- Protect against nonexistent exam_id input
-        IF selected_exam_id IS NULL  THEN 
+        IF selected_exam_id IS NULL THEN 
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Exam not found.';
+            SET MESSAGE_TEXT = 'Exam session not found.';
         END IF;
 
 

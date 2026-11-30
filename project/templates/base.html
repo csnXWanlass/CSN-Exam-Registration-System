@@ -17,22 +17,80 @@
 
   <header class="site-header">
     <div class="wrap header-inner">
-      <a class="brand" href="{{ url_for('Index') }}">CSN Exam Registration Portal</a>
+      <a class="brand" href="{{ url_for('Index') }}">
+        <img src="{{ url_for('static', filename='images/logo.png') }}" alt="CSN logo">
+        <span>Exam Registration Portal</span>
+      </a>
 
-      <nav aria-label="Main">
-        {% if session.get('user_id') %}
-             <a href="{{ url_for('history_page') }}"
-      {% if request.endpoint == 'history_page' %}aria-current="page"{% endif %}>My reservations</a>
-        <a class="nav-cta" href="{{ url_for('logout') }}">Log out</a>
-        {% else %}
-          <a href="{{ url_for('login_page') }}"
-             {% if request.endpoint == 'login_page' %}aria-current="page"{% endif %}>Log in</a>
-          <a class="nav-cta" href="{{ url_for('register_page') }}"
-             {% if request.endpoint == 'register_page' %}aria-current="page"{% endif %}>Create account</a>
-        {% endif %}
-      </nav>
+      {# The wrapper lets the dropdown position itself relative to the button #}
+      <div class="nav-menu">
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="main-nav" hidden>
+          <span class="nav-toggle__bars" aria-hidden="true"></span>
+          <span class="visually-hidden">Menu</span>
+        </button>
+
+        <nav id="main-nav" aria-label="Main">
+          {% if user.role == 'Student' %}
+          <a href="{{ url_for('Index') }}"
+              {% if request.endpoint == 'Index' %}aria-current="page"{% endif %}>Home</a>
+            <a href="{{ url_for('exam_selection') }}"
+              {% if request.endpoint == 'exam_selection' %}aria-current="page"{% endif %}>Book a Session</a>
+            <a href="{{ url_for('history_page') }}"
+              {% if request.endpoint == 'history_page' %}aria-current="page"{% endif %}>My reservations</a>
+            <a class="nav-cta" href="{{ url_for('logout') }}">Log out</a>
+          {% elif user.role == 'Faculty' %}
+            <a href="{{ url_for('Index') }}"
+              {% if request.endpoint == 'Index' %}aria-current="page"{% endif %}>Home</a>
+            <a href="{{ url_for('reports_page') }}"
+              {% if request.endpoint == 'reports_page' %}aria-current="page"{% endif %}>Manage Sessions</a>
+            <a href="{{ url_for('create_session_page') }}"
+              {% if request.endpoint == 'create_session_page' %}aria-current="page"{% endif %}>Create Sessions</a>
+            <a class="nav-cta" href="{{ url_for('logout') }}">Log out</a>
+          {% else %}
+            <a href="{{ url_for('login_page') }}"
+              {% if request.endpoint == 'login_page' %}aria-current="page"{% endif %}>Log in</a>
+            <a class="nav-cta" href="{{ url_for('register_page') }}"
+              {% if request.endpoint == 'register_page' %}aria-current="page"{% endif %}>Create account</a>
+          {% endif %}
+        </nav>
+      </div>
     </div>
   </header>
+
+  <script>
+    // Turns the nav into a dropdown menu. Without JavaScript, the links simply stay visible.
+    (function () {
+      var toggle = document.querySelector('.nav-toggle');
+      var nav = document.getElementById('main-nav');
+      if (!toggle || !nav) return;
+
+      nav.classList.add('js-menu');   // switches on the dropdown layout
+      toggle.hidden = false;          // the button only appears when JavaScript is running
+      nav.hidden = true;              // start closed
+
+      function setOpen(open) {
+        toggle.setAttribute('aria-expanded', String(open));
+        nav.hidden = !open;
+      }
+
+      toggle.addEventListener('click', function () {
+        setOpen(toggle.getAttribute('aria-expanded') !== 'true');
+      });
+
+      // Escape closes the menu and returns focus to the button
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+          setOpen(false);
+          toggle.focus();
+        }
+      });
+
+      // Clicking anywhere else closes it too
+      document.addEventListener('click', function (event) {
+        if (!nav.hidden && !nav.contains(event.target) && !toggle.contains(event.target)) setOpen(false);
+      });
+    })();
+  </script>
 
   <main id="main" class="wrap">
     {# Shows messages sent from Flask with flash("...") #}
