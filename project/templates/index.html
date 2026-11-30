@@ -4,12 +4,23 @@
 
 {% block content %}
 <section class="hero">
-  <h1>Register for your CSN exam</h1>
-  <p class="lead">Pick an exam session, book your seat, and manage your reservations in one place.</p>
+  {% if user %}
+    <h1>Welcome, {{ user.first_name }}</h1>
+  {% else %}
+    <h1>Register for your CSN exam</h1>
+  {% endif %}
 
-  {# The buttons change depending on whether the user is signed in (session['user_id'] is set by the /login route) #}
+  {% if user.role == 'Faculty' %}
+    <p class="lead">Review your exam sessions and see who has registered.</p>
+  {% else %}
+    <p class="lead">Pick an exam session, book your seat, and manage your reservations in one place.</p>
+  {% endif %}
+
   <div class="actions">
-    {% if session.get('user_id') %}
+    {% if user.role == 'Faculty' %}
+      <a class="btn btn-primary" href="{{ url_for('reports_page') }}">Session Management Portal</a>
+      <a class="btn btn-primary" href="{{ url_for('create_session_page') }}">Create a Session</a>
+    {% elif user.role == 'Student' %}
       <a class="btn btn-primary" href="{{ url_for('exam_selection') }}">Browse exam sessions</a>
       <a class="btn btn-secondary" href="{{ url_for('history_page') }}">My reservations</a>
     {% else %}
@@ -19,6 +30,7 @@
   </div>
 </section>
 
+{% if user.role != 'Faculty' %}
 <section class="steps">
   <h2>How it works</h2>
   <ol>
@@ -36,4 +48,11 @@
     </li>
   </ol>
 </section>
+{% endif %}
+
+{% if user.role == 'Faculty' %}
+<section class="faculty-note">
+  <p>Need a new exam added? Please reach out to your system administrator.</p>
+</section>
+{% endif %}
 {% endblock %}

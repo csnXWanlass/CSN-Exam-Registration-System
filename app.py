@@ -12,11 +12,12 @@ from project import create_app, db  # call create_app funct and db obj from proj
 from project.models import Campus, Rooms, Users, Exams, Sessions, Registrations
 from schemas_auth import UserRegister, UserLogin, TokenResponse
 
-from helpers import get_current_user, parse_date, login_required, role_required
+from helpers import get_current_user, parse_date, login_required, role_required, inject_user
 
 
 app = create_app()
 app.config['SQLALCHEMY_ECHO'] = True  # For debug, lets you see queries.
+app.context_processor(inject_user)  # Inject user info into render template returns
 
 
 
@@ -25,6 +26,9 @@ app.config['SQLALCHEMY_ECHO'] = True  # For debug, lets you see queries.
 def Index():
     print(db.session.scalar(db.text("SELECT DATABASE()")))
     print(db.session.execute(db.text("DESCRIBE exam_sessions")).all())
+
+    # Pass user role for appropriate redirection
+    user = get_current_user()
     return render_template('index.html')
 
 @app.route('/about', methods=['GET'])
@@ -156,7 +160,7 @@ def build_session_options(rows, registered_ids):
 
 
 @app.route('/exams', methods=['GET'])
-@login_required  # redirect to home page to login and register
+@role_required('Student', page=True)  # redirect to home page to login and register
 def exam_selection():
     # CHECK SITE SESSION #
     user = get_current_user()
@@ -318,19 +322,19 @@ def exam_registration():
 # Reservation history page. The page's JavaScript fills itself in
 # from the /api/registrations route in project/api.py.
 @app.route('/history', methods=['GET'])
-@role_required('Student', True)
+@role_required('Student', page=True)
 def history_page():
     return render_template('history.html')
 
 @app.route('/reports', methods=['GET'])
-@role_required('Faculty', True)
+@role_required('Faculty', page=True)
 def reports_page():
-    return render_template('faculty_report_test.html')
+    return render_template('faculty_sessions2.html')
 
 @app.route('/createsession', methods=['GET'])
 @role_required('Faculty', True)
 def create_session_page():
-    return render_template('create_session_test.html')
+    return render_template('create_session_test2.html')
 
 
 # Faculty reports page. This page also makes fetch calls to api.py

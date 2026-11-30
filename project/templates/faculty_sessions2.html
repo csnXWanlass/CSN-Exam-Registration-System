@@ -1,0 +1,357 @@
+{# ================================================================
+   faculty_sessions.html: the exam sessions the logged-in faculty member is
+   PROCTORING (conducting). It's laid out like the student exams page, but
+   read-only: there is no Register button. Each session has:
+     - an Activity button that opens a panel with two lists you can switch between:
+         Active registrations (name, email, when they registered)
+         Cancelled (name, email, when they cancelled)
+     - a Cancel session button that cancels the session and all of its active registrations
+
+   The page itself is served by reports_page() in app.py, which passes in NO data.
+   Everything on the page is loaded by the JavaScript at the bottom from the API:
+     GET  /api/faculty-report               the sessions and their registrations
+     POST /api/faculty-report/<id>/cancel   cancel one session
+
+   Save this file as templates/faculty_sessions.html
+   ================================================================ #}
+
+{# Use the shared page layout from base.html #}
+{% extends "base.html" %}
+
+{# Text shown in the browser tab #}
+{% block title %}Faculty Reports | CSN Exam Registration Portal{% endblock %}
+
+{# Everything below is inserted into the content area of base.html #}
+{% block content %}
+
+<section class="session-list">
+  <h1>Reports</h1>
+
+  {# Loading, error, and "nothing here" messages go here. role="status" makes screen readers announce changes. #}
+  <p id="report-status" class="report-status" role="status" aria-live="polite">Loading your sessions...</p>
+
+  {# The JavaScript fills this list with one <li> per session #}
+  <ul class="session-list__items" id="session-list"></ul>
+</section>
+
+<style>
+  /* Everything is scoped under .session-list / .session-entry so it won't fight your site CSS.
+     Fonts and text color are inherited from the rest of the site. */
+
+  /* Centers the page content and limits its width */
+  .session-list { max-width: 56rem; margin: 0 auto; padding: 1.5rem 1rem; }
+  .session-list__items { list-style: none; margin: 0; padding: 0; }
+  .report-status { min-height: 1.5rem; margin-bottom: 0.5rem; }
+
+  /* Each session is a two-column grid: details on the left, location on the right */
+  .session-entry {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 1rem 2rem;
+    padding: 1.25rem 0;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.4);
+  }
+  .session-entry:first-child { border-top: 1px solid rgba(128, 128, 128, 0.4); }
+
+  .session-entry__name { margin: 0 0 0.75rem; font-size: 1.25rem; }
+
+  /* Subject, level, date, etc. flow into as many columns as fit */
+  .session-entry__facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 0.6rem 1.5rem;
+    margin: 0;
+  }
+  .session-entry__facts dt, .session-entry__location dt { font-size: 0.85rem; opacity: 0.7; }   /* small faded label */
+  .session-entry__facts dd, .session-entry__location dd { margin: 0; font-weight: 600; }          /* bold value */
+
+  /* The collapsible description/campus section */
+  .session-entry__more { margin-top: 1rem; }
+  .session-entry__more summary { cursor: pointer; font-weight: 600; }
+  .session-entry__more-body { padding: 0.75rem 0 0 1rem; max-width: 40rem; }
+  .session-entry__more-body address { font-style: normal; margin-top: 0.75rem; }
+
+  /* Right column: campus, building, room, and the buttons */
+  .session-entry__location { align-self: start; text-align: right; min-width: 9rem; max-width: 16rem; }
+  .session-entry__location dl { margin: 0 0 1rem; }
+  .session-entry__location div { margin-bottom: 0.5rem; }
+  .session-entry__buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
+
+  /* Activity, Cancel session, and filter buttons */
+  .activity-toggle, .activity-filter, .session-cancel { padding: 0.5rem 1.2rem; font: inherit; font-weight: 600; cursor: pointer; }
+  .session-cancel:disabled { cursor: not-allowed; opacity: 0.6; }
+  .activity-toggle[aria-expanded="true"] { border-width: 2px; }   /* looks "pressed" while the panel is open */
+  .activity-filter[aria-pressed="true"] { border-width: 2px; text-decoration: underline; }   /* the selected filter */
+
+  /* Activity panel: spans both columns of the card, below the details */
+  .session-entry__activity { grid-column: 1 / -1; padding-top: 0.5rem; }
+  .session-entry__activity[hidden], .activity-table[hidden] { display: none; }   /* makes the hidden attribute win over any other display rule */
+  .activity-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+
+  /* Student tables scroll sideways on narrow screens instead of breaking the page */
+  .activity-scroll { overflow-x: auto; }
+  .activity-table table { width: 100%; border-collapse: collapse; }
+  .activity-table th, .activity-table td {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.35);
+    white-space: nowrap;
+  }
+  .activity-table th { font-size: 0.85rem; opacity: 0.8; }
+
+  /* Visible outline when navigating with the keyboard (Tab key) */
+  .session-entry__more summary:focus-visible,
+  .activity-toggle:focus-visible,
+  .activity-filter:focus-visible,
+  .session-cancel:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+
+  /* On phones, stack the details above the location instead of side by side */
+  @media (max-width: 600px) {
+    .session-entry { grid-template-columns: 1fr; }
+    .session-entry__location { text-align: left; }
+    .session-entry__buttons { justify-content: flex-start; }
+  }
+</style>
+
+<script>
+  // ================================================================
+  // Runs in the browser. Loads this faculty member's sessions from the API,
+  // groups the rows by session, and builds the cards. Also handles the Activity
+  // panels, the Active/Cancelled filters, and the Cancel session button.
+  // ================================================================
+
+  const API = '/api/faculty-report';
+  const list = document.getElementById('session-list');
+  const statusBox = document.getElementById('report-status');
+
+  // ---------- helpers ----------
+
+  // Small helper that builds an element: h('div', {class: 'x'}, child, 'text', ...).
+  // append() turns strings into plain text, so nothing from the database is ever treated as HTML.
+  function h(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs || {})) {
+      if (value === false || value === null || value === undefined) continue;
+      node.setAttribute(name, value === true ? '' : value);
+    }
+    for (const child of children) {
+      if (child === null || child === undefined || child === false) continue;
+      node.append(child);
+    }
+    return node;
+  }
+
+  // One label/value pair for the <dl> lists
+  function fact(label, value) {
+    return h('div', null, h('dt', null, label), h('dd', null, value));
+  }
+
+  // "2026-12-05" -> "Saturday, December 5, 2026"
+  function fmtDate(text) {
+    const [year, month, day] = text.split('-').map(Number);
+    return new Date(year, month - 1, day).toLocaleDateString('en-US',
+      { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  }
+
+  // "09:30:00" -> "9:30 AM"
+  function fmtTime(text) {
+    const [hours, minutes] = text.split(':').map(Number);
+    return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString('en-US',
+      { hour: 'numeric', minute: '2-digit' });
+  }
+
+  // "2026-11-03T09:14:22" -> "Nov 03, 2026 at 9:14 AM", or "Not recorded" if there is none
+  function fmtStamp(iso) {
+    if (!iso) return 'Not recorded';
+    const when = new Date(iso);
+    return when.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
+      + ' at ' + when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  }
+
+  // ---------- turning the API rows into sessions ----------
+
+  // The API sends one row per registration (a session with no registrations is one row
+  // with empty student fields). Gather the rows for each session into one group.
+  function groupSessions(rows) {
+    const bySession = new Map();
+    for (const row of rows) {
+      if (!bySession.has(row.session_id)) {
+        bySession.set(row.session_id, { info: row, active: [], cancelled: [] });
+      }
+      const group = bySession.get(row.session_id);
+      if (row.registration_status === 'Active') group.active.push(row);
+      else if (row.registration_status === 'Cancelled') group.cancelled.push(row);
+    }
+    // soonest session first (the API sends newest first)
+    return [...bySession.values()].sort(function (a, b) {
+      return (a.info.session_date + a.info.session_time).localeCompare(b.info.session_date + b.info.session_time);
+    });
+  }
+
+  // ---------- building the page ----------
+
+  // A table of students. dateLabel is the last column's heading, dateKey is which field it shows.
+  function studentTable(rows, dateLabel, dateKey) {
+    return h('div', { class: 'activity-scroll' },
+      h('table', null,
+        h('thead', null,
+          h('tr', null,
+            h('th', { scope: 'col' }, 'Student'),
+            h('th', { scope: 'col' }, 'Email'),
+            h('th', { scope: 'col' }, dateLabel))),
+        h('tbody', null,
+          ...rows.map(function (row) {
+            return h('tr', null,
+              h('td', null, row.first_name + ' ' + row.last_name),
+              h('td', null, row.email),
+              h('td', null, fmtStamp(row[dateKey])));
+          }))));
+  }
+
+  // One of the lists inside the activity panel (shown or hidden by the filter buttons)
+  function activityList(name, rows, emptyText, dateLabel, dateKey, hidden) {
+    return h('div', { class: 'activity-table', 'data-list': name, hidden: hidden },
+      rows.length ? studentTable(rows, dateLabel, dateKey) : h('p', null, emptyText));
+  }
+
+  // One session card
+  function buildSession(group) {
+    const s = group.info;
+    const taken = group.active.length;
+    const full = taken >= s.capacity;
+    const isActive = s.session_status === 'Active';
+    const panelId = 'activity-' + s.session_id;
+
+    // LEFT SIDE: exam name and details
+    const main = h('div', { class: 'session-entry__main' },
+      h('h2', { class: 'session-entry__name' },
+        s.exam_name + (s.session_status === 'Cancelled' ? ' (Cancelled)' : '')),
+      h('dl', { class: 'session-entry__facts' },
+        fact('Subject', s.subject),
+        fact('Level', s.exam_level),
+        fact('Date', fmtDate(s.session_date)),
+        fact('Time', fmtTime(s.session_time)),
+        fact('Students registered', taken + ' of ' + s.capacity + (full ? ' (Full)' : ''))),
+      h('details', { class: 'session-entry__more' },
+        h('summary', null, 'Description and campus details'),
+        h('div', { class: 'session-entry__more-body' },
+          h('p', null, s.description || 'No description provided.'),
+          h('address', null, s.campus, h('br'), s.address))));
+
+    // RIGHT SIDE: where the exam is, plus the buttons
+    const location = h('div', { class: 'session-entry__location' },
+      h('dl', null,
+        fact('Campus', s.campus),
+        fact('Building', s.building),
+        fact('Room', s.room_num)),
+      h('div', { class: 'session-entry__buttons' },
+        h('button', { type: 'button', class: 'activity-toggle',
+                      'aria-expanded': 'false', 'aria-controls': panelId }, 'Activity'),
+        // only a session that is still Active can be cancelled
+        isActive && h('button', { type: 'button', class: 'session-cancel',
+                                  'data-session-id': s.session_id }, 'Cancel session')));
+
+    // ACTIVITY PANEL: hidden until the Activity button is clicked
+    const activity = h('section', { class: 'session-entry__activity', id: panelId, hidden: true,
+                                    'aria-label': 'Student activity for ' + s.exam_name },
+      h('div', { class: 'activity-filters', role: 'group', 'aria-label': 'Filter student activity' },
+        h('button', { type: 'button', class: 'activity-filter', 'data-filter': 'active',
+                      'aria-pressed': 'true' }, 'Active registrations (' + group.active.length + ')'),
+        h('button', { type: 'button', class: 'activity-filter', 'data-filter': 'cancelled',
+                      'aria-pressed': 'false' }, 'Cancelled (' + group.cancelled.length + ')')),
+      activityList('active', group.active, 'No active registrations for this session.',
+                   'Registered', 'registered_at', false),
+      activityList('cancelled', group.cancelled, 'No cancelled registrations for this session.',
+                   'Cancelled', 'cancelled_at', true));
+
+    return h('li', { class: 'session-entry' }, main, location, activity);
+  }
+
+  // ---------- loading from the API ----------
+
+  // today's date as 2026-12-05, so only upcoming sessions are requested
+  function today() {
+    const now = new Date();
+    const pad = function (n) { return String(n).padStart(2, '0'); };
+    return now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+  }
+
+  async function loadSessions() {
+    statusBox.textContent = 'Loading your sessions...';
+    try {
+      const response = await fetch(API + '?date_from=' + today());
+      if (response.status === 401) { window.location.href = "{{ url_for('Index') }}"; return; }
+      const data = await response.json().catch(function () { return {}; });
+
+      if (!response.ok) {
+        statusBox.textContent = data.error || 'Could not load your sessions.';
+        return;
+      }
+
+      list.replaceChildren(...groupSessions(data.sessions).map(buildSession));
+      statusBox.textContent = list.children.length
+        ? ''
+        : 'You are not assigned as the proctor for any upcoming exam sessions.';
+    } catch (error) {
+      statusBox.textContent = 'Could not reach the server. Please try again.';
+    }
+  }
+
+  // ---------- cancelling a session ----------
+
+  async function cancelSession(button) {
+    if (!confirm('Cancel this session? Every active registration for it will be cancelled too.')) return;
+    button.disabled = true;
+    try {
+      const response = await fetch(API + '/' + button.dataset.sessionId + '/cancel', { method: 'POST' });
+      if (response.status === 401) { window.location.href = "{{ url_for('Index') }}"; return; }
+      const result = await response.json().catch(function () { return {}; });
+
+      if (response.ok) {
+        await loadSessions();                          // redraw the cards with the new statuses
+        statusBox.textContent = result.message;        // then show the confirmation
+      } else {
+        statusBox.textContent = result.error || 'Could not cancel the session.';
+        button.disabled = false;
+      }
+    } catch (error) {
+      statusBox.textContent = 'Could not reach the server. Please try again.';
+      button.disabled = false;
+    }
+  }
+
+  // ---------- clicks ----------
+  // The cards are built by JavaScript after the page loads, so one listener on the list
+  // handles every button inside it.
+  list.addEventListener('click', function (event) {
+    // Activity button: show or hide this session's panel
+    const toggle = event.target.closest('.activity-toggle');
+    if (toggle) {
+      const panel = document.getElementById(toggle.getAttribute('aria-controls'));
+      const willOpen = panel.hidden;                   // hidden now means it is about to open
+      panel.hidden = !willOpen;
+      toggle.setAttribute('aria-expanded', String(willOpen));
+      return;
+    }
+
+    // Filter buttons: show the list whose data-list matches the clicked button's data-filter
+    const filter = event.target.closest('.activity-filter');
+    if (filter) {
+      const panel = filter.closest('.session-entry__activity');     // only change this session's panel
+      panel.querySelectorAll('.activity-filter').forEach(function (other) {
+        other.setAttribute('aria-pressed', String(other === filter));
+      });
+      panel.querySelectorAll('.activity-table').forEach(function (table) {
+        table.hidden = table.dataset.list !== filter.dataset.filter;
+      });
+      return;
+    }
+
+    // Cancel session button
+    const cancel = event.target.closest('.session-cancel');
+    if (cancel) cancelSession(cancel);
+  });
+
+  loadSessions();
+</script>
+{% endblock %}

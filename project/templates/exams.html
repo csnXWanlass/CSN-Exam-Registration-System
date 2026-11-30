@@ -18,15 +18,15 @@
       <div class="exam-step__fields">
         <div class="exam-field">
           <label for="select-subject">Subject</label>
-          <select id="select-subject"></select>
+          <select id="select-subject" class="field-control"></select>
         </div>
         <div class="exam-field">
           <label for="select-course">Course</label>
-          <select id="select-course"></select>
+          <select id="select-course" class="field-control"></select>
         </div>
         <div class="exam-field exam-field--wide">
           <label for="select-exam">Exam</label>
-          <select id="select-exam"></select>
+          <select id="select-exam" class="field-control"></select>
         </div>
       </div>
       <p class="exam-picker__description" id="exam-description" aria-live="polite"></p>
@@ -38,15 +38,15 @@
       <div class="exam-step__fields">
         <div class="exam-field">
           <label for="select-campus">Campus</label>
-          <select id="select-campus"></select>
+          <select id="select-campus" class="field-control"></select>
         </div>
         <div class="exam-field">
           <label for="select-building">Building</label>
-          <select id="select-building"></select>
+          <select id="select-building" class="field-control"></select>
         </div>
         <div class="exam-field">
           <label for="select-room">Room</label>
-          <select id="select-room"></select>
+          <select id="select-room"class="field-control"></select>
         </div>
       </div>
     </fieldset>
@@ -57,7 +57,7 @@
       <div class="exam-step__fields">
         <div class="exam-field exam-field--wide">
           <label for="select-date">Date</label>
-          <select id="select-date"></select>
+          <select id="select-date" class="field-control"></select>
         </div>
       </div>
 
@@ -95,15 +95,12 @@
 </section>
 
 <style>
-  /* Everything is scoped under .exam-list so it won't fight your site CSS.
-     Colors come from the variables in style.css (--brand, --line, and so on). */
   .exam-list { max-width: 56rem; margin: 0 auto; padding: 1.5rem 1rem; }
   .exam-list h1 { font-size: clamp(1.8rem, 4vw, 2.4rem); }
   .exam-list__intro { margin-top: 0.75rem; color: var(--ink-soft); }
 
   .exam-picker { display: grid; gap: 1.5rem; margin-top: 1.75rem; }
 
-  /* Each numbered step is a boxed group */
   .exam-step {
     min-width: 0;
     margin: 0;
@@ -114,27 +111,32 @@
   }
   .exam-step > legend { padding: 0 0.4rem; font-size: 1.1rem; font-weight: 700; }
   .exam-step__optional { font-weight: 400; color: var(--ink-soft); }
-  .exam-step__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem 1.5rem; }
+  .exam-step__fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: 1rem 1.5rem;
+  }
   .exam-field { display: grid; gap: 0.35rem; align-content: start; min-width: 0; }
   .exam-field--wide { grid-column: 1 / -1; }
   .exam-field label { font-weight: 700; }
-  .exam-picker select {
+
+  /* Exact match to .history__field select */
+  .exam-field select {
     width: 100%;
     min-width: 0;
     font: inherit;
-    padding: 0.6rem 0.75rem;
+    padding: 0.55rem 0.7rem;
     border: 2px solid var(--line);
     border-radius: 4px;
     background: var(--white);
     color: var(--ink);
   }
-  .exam-picker select:focus-visible { border-color: var(--brand); }
-  .exam-picker select:disabled { opacity: 0.55; cursor: not-allowed; background: var(--paper); }
-  .exam-picker__description { margin: 0.9rem 0 0; color: var(--ink-soft); min-height: 1.6em; }
+  .exam-field select:focus-visible { border-color: var(--brand); }
+  .exam-field select:disabled { opacity: 0.55; cursor: not-allowed; background: var(--paper); }
 
-  /* Time radio buttons: each time is one clickable card */
+  .exam-picker__description { margin: 0.9rem 0 0; color: var(--ink-soft); min-height: 1.6em; }
   .exam-times { margin: 1.25rem 0 0; padding: 0; min-width: 0; border: 0; }
-  .exam-times[hidden] { display: none; }   /* without this, any display rule here would beat the hidden attribute */
+  .exam-times[hidden] { display: none; }
   .exam-times > legend { padding: 0; margin-bottom: 0.5rem; font-weight: 700; }
   .exam-times__list { display: grid; gap: 0.75rem; }
 
@@ -169,31 +171,9 @@
   .exam-status { margin: 0; min-height: 1.6em; }
   .exam-status--ok { color: #1b4d1f; font-weight: 700; }
   .exam-status--error { color: #7a1a14; font-weight: 700; }
-
-  /* Confirmation popup */
-  .confirm-dialog {
-    width: min(26rem, calc(100vw - 2rem));
-    padding: 0;                       /* padding lives on the form, so a click on the dialog itself is a click outside */
-    border: 1px solid rgba(128, 128, 128, 0.5);
-    border-radius: 8px;
-    background: Canvas;
-    color: CanvasText;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
-  }
-  .confirm-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
-  .confirm-dialog__body { padding: 1.25rem 1.5rem 1.5rem; }
-  .confirm-dialog__title { margin: 0 0 0.75rem; font-size: 1.2rem; }
-  .confirm-dialog__exam { margin: 0 0 0.35rem; font-weight: 600; }
-  .confirm-dialog__detail { margin: 0; opacity: 0.8; }
-  .confirm-dialog__actions { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; }
-  .confirm-dialog__actions button { padding: 0.6rem 1.4rem; font: inherit; font-weight: 600; cursor: pointer; }
-  .confirm-dialog .confirm-dialog__cancel {
-    background: transparent;
-    color: inherit;
-    border: 1px solid rgba(128, 128, 128, 0.6);
-  }
-  .confirm-dialog__actions button:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 </style>
+
+
 
 <script>
   // Runs in the browser. Every dropdown and radio button is built from the list of sessions in #session-data.

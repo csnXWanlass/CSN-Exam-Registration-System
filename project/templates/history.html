@@ -10,12 +10,12 @@
   <form class="history__form" id="history-form">
     <div class="history__field">
       <label for="q">Exam name, subject or level</label>
-      <input type="search" id="q" name="q" placeholder="For example: CIT or 260">
+      <input type="search" id="q" name="q" class = "field-control" placeholder="For example: CIT or 260">
     </div>
 
     <div class="history__field">
       <label for="status">Status</label>
-      <select id="status" name="status">
+      <select id="status" name="status" class="field-control">
         <option value="">Any status</option>
         <option value="Active">Active</option>
         <option value="Cancelled">Cancelled</option>
@@ -25,12 +25,12 @@
 
     <div class="history__field">
       <label for="date_from">Exam date from</label>
-      <input type="date" id="date_from" name="date_from">
+      <input type="date" id="date_from" name="date_from" class = "field-control" >
     </div>
 
     <div class="history__field">
       <label for="date_to">Exam date to</label>
-      <input type="date" id="date_to" name="date_to">
+      <input type="date" id="date_to" name="date_to" class = "field-control" >
     </div>
 
     <div class="history__buttons">
@@ -47,7 +47,7 @@
 
 <style>
   /* Everything is scoped under .history so it won't fight your site CSS.
-     Colors come from the variables in style.css (--brand, --line, and so on). */
+     Form inputs, dropdowns, and labels come from the shared rules in style.css. */
   .history { max-width: 56rem; margin: 0 auto; padding: 1.5rem 1rem; }
   .history h1 { font-size: clamp(1.8rem, 4vw, 2.4rem); }
   .history__intro { margin-top: 0.75rem; color: var(--ink-soft); }
@@ -63,20 +63,6 @@
     border-radius: 4px;
   }
   .history__field { display: grid; gap: 0.3rem; align-content: start; }
-  .history__field label { font-weight: 700; }
-  .history__field input,
-  .history__field select {
-    width: 100%;      /* fill the column instead of spilling into the next one */
-    min-width: 0;
-    font: inherit;
-    padding: 0.55rem 0.7rem;
-    border: 2px solid var(--line);
-    border-radius: 4px;
-    background: var(--white);
-    color: var(--ink);
-  }
-  .history__field input:focus-visible,
-  .history__field select:focus-visible { border-color: var(--brand); }
 
   .history__buttons { display: flex; gap: 0.75rem; align-items: end; }
   .history__search,
