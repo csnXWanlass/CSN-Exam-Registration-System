@@ -12,7 +12,13 @@ from project import create_app, db  # call create_app funct and db obj from proj
 from project.models import Campus, Rooms, Users, Exams, Sessions, Registrations
 from schemas_auth import UserRegister, UserLogin, TokenResponse
 
-from helpers import get_current_user, parse_date, login_required, role_required, inject_user
+from helpers import (get_current_user, 
+                     parse_date, 
+                     login_required, 
+                     role_required, 
+                     inject_user,
+                    )
+from email_verification import make_token, read_token, send_verification_email
 
 
 app = create_app()
@@ -315,7 +321,13 @@ def exam_registration():
         return jsonify(error=str(e.orig)), 409
 
     ## END TRANSACION ##
-    
+        # CHECK E-MAIL CONFIRMED #
+    if not user.email_verified:
+        db.session.rollback()           # let go of any row lock first; sending an e-mail takes a few seconds
+        send_verification_email(user)
+        return jsonify(error=f"Confirm your e-mail first. We just sent a link to {user.email}. "
+                             "Open it, then sign up for this exam again."), 403
+
     return jsonify(message='Registered!'), 201
 
 
@@ -336,6 +348,22 @@ def reports_page():
 def create_session_page():
     return render_template('create_session_test2.html')
 
+
+@app.route('/verify/<token>', methods=['GET'])
+def verify_email(token):
+    """Marks the account as confirmed if the link is real and less than 24 hours old."""
+    data, problem = read_token(token)
+    user = db.session.get(Users, data["user_id"]) if data else None
+    if problem == "expired":
+        message = "That link has expired. Sign up for an exam again and we'll e-mail you a new one."
+    elif user is None or user.email != data["email"]:
+        message = "That link doesn't work. Sign up for an exam again and we'll e-mail you a new one."
+    else:
+        if not user.email_verified:   # opening the link twice is fine
+            user.email_verified = True
+            db.session.commit()
+        message = "Your e-mail is confirmed. You can sign up for exams now."
+    return f'<p>{message}</p><p><a href="/">Back to the site</a></p>'
 
 # Faculty reports page. This page also makes fetch calls to api.py
 
