@@ -65,10 +65,10 @@ class Users(UserMixin, db.Model):
     first_name = db.Column(db.String(35), nullable=False)
     last_name = db.Column(db.String(35), nullable=False)
     email = db.Column(db.String(255), nullable=False)
+    email_verified = db.Column(db.Boolean, nullable=False, server_default="0")
     password = db.Column(db.String(10), nullable=False)
     role = db.Column(db.Enum("Student", "Faculty"), nullable=False, server_default="Student")
     created_at = db.Column(db.DateTime, server_default=db.text("CURRENT_TIMESTAMP"))
-
     # Matches CONSTRAINT uq_user in the SQL file. If you change that to
     # UNIQUE (email), change this to db.UniqueConstraint("email", name="uq_user").
     __table_args__ = (db.UniqueConstraint("password", "email", name="uq_user"),)
