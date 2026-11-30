@@ -7,7 +7,7 @@
   {% if user %}
     <h1>Welcome, {{ user.first_name }}</h1>
   {% else %}
-    <h1>Register for your CSN exam</h1>
+    <h1>Register for Your CSN Exam</h1>
   {% endif %}
 
   {% if user.role == 'Faculty' %}
@@ -19,31 +19,31 @@
   <div class="actions">
     {% if user.role == 'Faculty' %}
       <a class="btn btn-primary" href="{{ url_for('reports_page') }}">Session Management Portal</a>
-      <a class="btn btn-primary" href="{{ url_for('create_session_page') }}">Create a Session</a>
+      <a class="btn btn-secondary" href="{{ url_for('create_session_page') }}">Create a Session</a>
     {% elif user.role == 'Student' %}
-      <a class="btn btn-primary" href="{{ url_for('exam_selection') }}">Browse exam sessions</a>
-      <a class="btn btn-secondary" href="{{ url_for('history_page') }}">My reservations</a>
+      <a class="btn btn-primary" href="{{ url_for('exam_selection') }}">Browse Exam Sessions</a>
+      <a class="btn btn-secondary" href="{{ url_for('history_page') }}">My Reservations</a>
     {% else %}
-      <a class="btn btn-primary" href="{{ url_for('login_page') }}">Log in</a>
-      <a class="btn btn-secondary" href="{{ url_for('register_page') }}">Create account</a>
+      <a class="btn btn-primary" href="{{ url_for('login_page') }}">Log In</a>
+      <a class="btn btn-secondary" href="{{ url_for('register_page') }}">Create Account</a>
     {% endif %}
   </div>
 </section>
 
 {% if user.role != 'Faculty' %}
 <section class="steps">
-  <h2>How it works</h2>
+  <h2>How It Works</h2>
   <ol>
     <li>
-      <h3>Log in</h3>
+      <h3>Log In</h3>
       <p>Use your CSN email address and your NSHE number as the password.</p>
     </li>
     <li>
-      <h3>Choose a session</h3>
+      <h3>Choose a Session</h3>
       <p>Browse the open exam sessions and book a seat. You can book up to three different exams.</p>
     </li>
     <li>
-      <h3>Manage your reservations</h3>
+      <h3>Manage Your Reservations</h3>
       <p>Search your reservation history, or cancel a booking from the My reservations page.</p>
     </li>
   </ol>

@@ -36,21 +36,21 @@
             <a href="{{ url_for('exam_selection') }}"
               {% if request.endpoint == 'exam_selection' %}aria-current="page"{% endif %}>Book a Session</a>
             <a href="{{ url_for('history_page') }}"
-              {% if request.endpoint == 'history_page' %}aria-current="page"{% endif %}>My reservations</a>
-            <a class="nav-cta" href="{{ url_for('logout') }}">Log out</a>
+              {% if request.endpoint == 'history_page' %}aria-current="page"{% endif %}>My Reservations</a>
+            <a class="nav-cta" href="{{ url_for('logout') }}">Log Out</a>
           {% elif user.role == 'Faculty' %}
             <a href="{{ url_for('Index') }}"
               {% if request.endpoint == 'Index' %}aria-current="page"{% endif %}>Home</a>
             <a href="{{ url_for('reports_page') }}"
               {% if request.endpoint == 'reports_page' %}aria-current="page"{% endif %}>Manage Sessions</a>
             <a href="{{ url_for('create_session_page') }}"
-              {% if request.endpoint == 'create_session_page' %}aria-current="page"{% endif %}>Create Sessions</a>
-            <a class="nav-cta" href="{{ url_for('logout') }}">Log out</a>
+              {% if request.endpoint == 'create_session_page' %}aria-current="page"{% endif %}>Create a Session</a>
+            <a class="nav-cta" href="{{ url_for('logout') }}">Log Out</a>
           {% else %}
             <a href="{{ url_for('login_page') }}"
-              {% if request.endpoint == 'login_page' %}aria-current="page"{% endif %}>Log in</a>
+              {% if request.endpoint == 'login_page' %}aria-current="page"{% endif %}>Log In</a>
             <a class="nav-cta" href="{{ url_for('register_page') }}"
-              {% if request.endpoint == 'register_page' %}aria-current="page"{% endif %}>Create account</a>
+              {% if request.endpoint == 'register_page' %}aria-current="page"{% endif %}>Create Account</a>
           {% endif %}
         </nav>
       </div>

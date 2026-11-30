@@ -1,122 +1,162 @@
 {# ================================================================
-   create_session page: faculty pick an exam, a location (campus, building, room),
-   and a date and time, then create the exam session.
-   It now extends base.html, so it gets the site header, nav, footer, colors and fonts,
-   and it reuses the site's form styles (.form-page, .btn, .form-status from style.css).
-   The fields, IDs and script logic are the same as before; only the look changed, plus
-   three small script additions (marked NEW) so the faculty member sees a success message.
-   Save this over project/templates/create_session_test.html
+   Create a session: faculty pick an exam, a location (campus, building, room), and a date
+   and time, then create the exam session.
+
+   It extends base.html, so it gets the site header, nav and footer, and it is laid out like
+   the Reports page: one boxed card per step, then a Review box and the buttons.
+   The search boxes work the same as before: type to search, then pick from the list.
+   Each location step unlocks after the one before it is chosen.
+
+   The script at the bottom talks to these routes in api.py:
+     GET  /api/exams           search exams
+     GET  /api/rooms           search campuses, buildings and rooms
+     POST /api/create/session  create the session
    ================================================================ #}
- 
+
 {# Use the shared page layout from base.html #}
 {% extends "base.html" %}
- 
+
 {# Text shown in the browser tab #}
-{% block title %}Create a session | CSN Exam Registration Portal{% endblock %}
- 
+{% block title %}Create a Session | CSN Exam Registration Portal{% endblock %}
+
 {% block content %}
-{# .form-page gives the labels, inputs and buttons the same look as the Log in page;
-   .session-form widens it a little because this form has more on it #}
-<section class="form-page session-form">
-  <h1>Create a session</h1>
-  <p class="lead">Choose the exam, where it will be held, and when.</p>
- 
-  {# SUMMARY: updates as choices are made (the script fills it in) #}
-  <div class="summary" id="summary" aria-live="polite"></div>
- 
-  {# 1. EXAM #}
-  <h2>1. What exam</h2>
-  <label for="exam">Exam</label>
-  <input type="text" id="exam" autocomplete="off" placeholder="Search by name, subject, or level">
-  <p class="error" id="exam-error" aria-live="polite"></p>
-  <ul class="results" id="exam-results"></ul>
- 
-  {# 2. LOCATION: campus, then building, then room. Each unlocks after the one before it is chosen. #}
-  <h2>2. What location</h2>
-  <label for="campus">Campus</label>
-  <input type="text" id="campus" autocomplete="off" placeholder="Type part of a campus name">
-  <p class="error" id="campus-error" aria-live="polite"></p>
-  <ul class="results" id="campus-results"></ul>
- 
-  <label for="building">Building</label>
-  <input type="text" id="building" autocomplete="off" placeholder="Choose a campus first" disabled>
-  <p class="error" id="building-error" aria-live="polite"></p>
-  <ul class="results" id="building-results"></ul>
- 
-  <label for="room_num">Room</label>
-  <input type="text" id="room_num" autocomplete="off" placeholder="Choose a building first" disabled>
-  <p class="error" id="room_num-error" aria-live="polite"></p>
-  <ul class="results" id="room-results"></ul>
- 
-  {# 3. DATE AND TIME #}
-  <h2>3. What time</h2>
-  <div class="row">
-    <div>
-      <label for="date">Date (today or later)</label>
-      <input type="date" id="date">
-    </div>
-    <div>
-      <label for="time">Time (8:00 AM to 10:00 PM)</label>
-      <input type="time" id="time" min="08:00" max="22:00">
+<section class="create">
+  <h1>Create a Session</h1>
+  <p class="create__intro">Choose the exam, where it will be held, and when. Type in a box to search, then pick from the list.</p>
+
+  {# STEP 1: EXAM #}
+  <div class="create__card">
+    <h2><span class="create__num" aria-hidden="true">1</span> Exam</h2>
+    <div class="create__field">
+      <label for="exam">Exam</label>
+      <input type="text" id="exam" autocomplete="off" placeholder="Search by name, subject, or level (for example ENG 101)">
+      <p class="error" id="exam-error" aria-live="polite"></p>
+      <ul class="results" id="exam-results"></ul>
     </div>
   </div>
-  <p class="error" id="time-error" aria-live="polite"></p>
- 
-  {# SUCCESS MESSAGE (NEW): shown by the script after a session is created #}
+
+  {# STEP 2: LOCATION. Campus, then building, then room. Each unlocks after the one before it is chosen. #}
+  <div class="create__card">
+    <h2><span class="create__num" aria-hidden="true">2</span> Location</h2>
+
+    <div class="create__field">
+      <label for="campus">Campus</label>
+      <input type="text" id="campus" autocomplete="off" placeholder="Type part of a campus name">
+      <p class="error" id="campus-error" aria-live="polite"></p>
+      <ul class="results" id="campus-results"></ul>
+    </div>
+
+    <div class="create__field">
+      <label for="building">Building</label>
+      <input type="text" id="building" autocomplete="off" placeholder="Choose a campus first" disabled>
+      <p class="error" id="building-error" aria-live="polite"></p>
+      <ul class="results" id="building-results"></ul>
+    </div>
+
+    <div class="create__field">
+      <label for="room_num">Room</label>
+      <input type="text" id="room_num" autocomplete="off" placeholder="Choose a building first" disabled>
+      <p class="error" id="room_num-error" aria-live="polite"></p>
+      <ul class="results" id="room-results"></ul>
+    </div>
+  </div>
+
+  {# STEP 3: DATE AND TIME #}
+  <div class="create__card">
+    <h2><span class="create__num" aria-hidden="true">3</span> Date and Time</h2>
+    <div class="create__row">
+      <div class="create__field">
+        <label for="date">Date (today or later)</label>
+        <input type="date" id="date">
+      </div>
+      <div class="create__field">
+        <label for="time">Time (8:00 AM to 10:00 PM)</label>
+        <input type="time" id="time" min="08:00" max="22:00">
+      </div>
+    </div>
+    <p class="error" id="time-error" aria-live="polite"></p>
+  </div>
+
+  {# REVIEW: updates as choices are made (the script fills it in) #}
+  <div class="create__card create__card--review">
+    <h2>Review</h2>
+    <div class="summary" id="summary" aria-live="polite"></div>
+  </div>
+
+  {# SUCCESS MESSAGE: shown by the script after a session is created #}
   <div class="form-status" id="create-status" role="status" hidden>
     <span id="create-status-text"></span>
     <a href="{{ url_for('reports_page') }}">Go to Reports</a>
   </div>
- 
-  <div class="actions">
-    <button type="button" class="btn btn-primary" id="create">Create session</button>
-    <button type="button" class="btn btn-secondary" id="reset">Start over</button>
+
+  <div class="create__actions">
+    <button type="button" class="btn btn-primary" id="create">Create Session</button>
+    <button type="button" class="btn btn-secondary" id="reset">Start Over</button>
   </div>
- 
-  {# Technical details: the raw request and response, collapsed so it stays out of the way.
-     The script still writes to these two elements, which is useful when troubleshooting. #}
-  <details class="debug">
+
+  {# Technical details for troubleshooting: the raw request and response. It is hidden so faculty
+     don't see it. To show it again, delete the word "hidden" on the next line. The script still
+     writes to these two elements either way. #}
+  <details class="debug" hidden>
     <summary>Technical details</summary>
     <div id="debug-info">No request yet.</div>
     <pre id="debug-output">(the raw response will appear here)</pre>
   </details>
 </section>
- 
+
 <style>
-  /* Everything is scoped under .session-form so it won't affect other pages.
+  /* Everything is scoped under .create so it won't affect other pages.
      Colors come from the site's variables in style.css (--brand, --line, --ink, etc.). */
- 
-  .session-form { max-width: 40rem; }
- 
-  /* Fields fill the width of the form */
-  .session-form input { width: 100%; }
-  .session-form input:disabled { background: var(--paper); color: var(--ink-soft); cursor: not-allowed; }
- 
-  /* Labels sit on their own line above each field (the Log in page gets this from a grid) */
-  .session-form label { display: block; margin-bottom: 0.35rem; }
- 
-  /* Step headings: "1. What exam", "2. What location", "3. What time" */
-  .session-form h2 {
-    font-size: 1.25rem;
-    margin-top: 2.25rem;
-    padding-top: 1.25rem;
-    border-top: 1px solid var(--line);
-  }
- 
-  /* The summary box at the top, styled like the site's flash messages */
-  .session-form .summary {
+
+  .create { max-width: 44rem; margin: 0 auto; padding: 1.5rem 1rem; }
+  .create h1 { font-size: clamp(1.8rem, 4vw, 2.4rem); }
+  .create__intro { margin-top: 0.75rem; color: var(--ink-soft); }
+
+  /* One boxed card per step, like the filter box on the Reports page */
+  .create__card {
     margin-top: 1.5rem;
-    padding: 0.75rem 1rem;
+    padding: 1.25rem 1.25rem 1.5rem;
     background: var(--white);
-    border-left: 4px solid var(--brand);
-    white-space: pre-line;
+    border: 1px solid var(--line);
+    border-radius: 4px;
   }
- 
+  .create__card h2 { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.5rem; font-size: 1.25rem; }
+
+  /* The round step number */
+  .create__num {
+    display: inline-grid;
+    place-items: center;
+    width: 1.8rem;
+    height: 1.8rem;
+    border-radius: 50%;
+    background: var(--brand);
+    color: var(--white);
+    font-size: 0.95rem;
+  }
+
+  .create__field { margin-top: 1rem; }
+  .create__field label { display: block; margin-bottom: 0.3rem; font-weight: 700; }
+  .create input {
+    width: 100%;
+    min-width: 0;
+    font: inherit;
+    padding: 0.55rem 0.7rem;
+    border: 2px solid var(--line);
+    border-radius: 4px;
+    background: var(--white);
+    color: var(--ink);
+  }
+  .create input:focus-visible { border-color: var(--brand); }
+  .create input:disabled { background: var(--paper); color: var(--ink-soft); cursor: not-allowed; }
+
+  /* Date and time sit side by side, and stack on narrow screens */
+  .create__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0 1.5rem; }
+
   /* Error text under each field */
-  .session-form .error { color: #b3261e; font-size: 0.95rem; min-height: 1.2em; margin: 0.35rem 0 0; }
- 
+  .create .error { color: #7a1a14; font-size: 0.95rem; min-height: 1.2em; margin: 0.35rem 0 0; }
+
   /* Search results under a field: a bordered list of choices */
-  .session-form ul.results {
+  .create ul.results {
     list-style: none;
     margin: 0.4rem 0 0;
     padding: 0;
@@ -126,9 +166,9 @@
     border: 2px solid var(--line);
     border-radius: 4px;
   }
-  .session-form ul.results:empty { display: none; }
-  .session-form ul.results li + li { border-top: 1px solid var(--line); }
-  .session-form ul.results button {
+  .create ul.results:empty { display: none; }
+  .create ul.results li + li { border-top: 1px solid var(--line); }
+  .create ul.results button {
     font: inherit;
     width: 100%;
     text-align: left;
@@ -138,27 +178,32 @@
     color: var(--ink);
     border: 0;
   }
-  .session-form ul.results button:hover { background: var(--paper); }
-  .session-form .muted { color: var(--ink-soft); font-size: 0.9rem; }
-  .session-form .none { padding: 0.55rem 0.75rem; color: var(--ink-soft); }
- 
-  /* Date and time sit side by side, and stack on narrow screens */
-  .session-form .row { display: flex; flex-wrap: wrap; gap: 1rem; }
-  .session-form .row > div { flex: 1 1 12rem; }
- 
-  /* The two buttons: the site's .btn styles, with a little space above */
-  .session-form .actions { margin-top: 1.5rem; }
-  .session-form .actions .btn { margin-top: 0; }
-  .session-form .btn:disabled { opacity: 0.6; cursor: not-allowed; }
- 
+  .create ul.results button:hover,
+  .create ul.results button:focus-visible { background: var(--paper); }
+  .create .muted { color: var(--ink-soft); font-size: 0.9rem; }
+  .create .none { padding: 0.55rem 0.75rem; color: var(--ink-soft); }
+
+  /* The Review box: a line each for exam, location and time */
+  .create__card--review { background: var(--paper); }
+  .create .summary { white-space: pre-line; font-weight: 600; }
+
   /* Success message and the "Go to Reports" link inside it */
-  .session-form .form-status a { font-weight: 700; margin-left: 0.5rem; }
- 
-  /* Collapsed technical details at the bottom */
-  .session-form .debug { margin-top: 2.5rem; color: var(--ink-soft); font-size: 0.95rem; }
-  .session-form .debug summary { cursor: pointer; }
-  .session-form #debug-info { font-family: ui-monospace, monospace; font-size: 0.85rem; margin: 0.75rem 0 0.5rem; }
-  .session-form pre {
+  .create .form-status { margin-top: 1.5rem; }
+  .create .form-status[hidden] { display: none; }
+  .create .form-status a { font-weight: 700; margin-left: 0.5rem; }
+
+  .create__actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
+  .create__actions .btn { font: inherit; font-weight: 700; cursor: pointer; }
+  .create .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .create .btn:focus-visible,
+  .create ul.results button:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+
+  /* Collapsed technical details at the bottom (hidden unless the hidden word is removed in the page) */
+  .create .debug[hidden] { display: none; }
+  .create .debug { margin-top: 2.5rem; color: var(--ink-soft); font-size: 0.95rem; }
+  .create .debug summary { cursor: pointer; }
+  .create #debug-info { font-family: ui-monospace, monospace; font-size: 0.85rem; margin: 0.75rem 0 0.5rem; }
+  .create pre {
     padding: 1rem;
     background: var(--white);
     border: 1px solid var(--line);
@@ -169,7 +214,7 @@
   }
 </style>
 {% endblock %}
- 
+
 {% block scripts %}
 {# {% raw %} stops Flask's template engine from reading anything in the script as template code #}
 {% raw %}
@@ -284,17 +329,40 @@
     }
   }
  
+  // "2026-12-04" and "14:30" -> "Friday, December 4, 2026 at 2:30 PM". The date is split by hand
+  // because new Date("2026-12-04") is read as UTC and can show the day before.
+  function whenText() {
+    const date = el('date').value;
+    const time = el('time').value;
+    if (!date && !time) return 'not chosen';
+    let text = '';
+    if (date) {
+      const [year, month, day] = date.split('-').map(Number);
+      text = new Date(year, month - 1, day).toLocaleDateString('en-US',
+        { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    }
+    if (time) {
+      const [hours, minutes] = time.split(':').map(Number);
+      const clock = new Date(2000, 0, 1, hours, minutes).toLocaleTimeString('en-US',
+        { hour: 'numeric', minute: '2-digit' });
+      text += (text ? ' at ' : '') + clock;
+    }
+    return text;
+  }
+
+  // The "Review" box near the bottom: one line each for the exam, the location and the time
   function updateSummary() {
     const lines = [];
-    lines.push(state.exam ? 'Exam: ' + state.exam.name + ' (exam_id ' + state.exam.id + ')' : 'Exam: not chosen');
+    lines.push('Exam: ' + (state.exam ? state.exam.name : 'not chosen'));
     let place = 'Location: ';
     if (!state.campus) place += 'not chosen';
     else {
       place += state.campus.name;
-      if (state.building) place += ', building ' + state.building;
-      if (state.room) place += ', room ' + state.room.room_num + ' (room_id ' + state.room.id + ')';
+      if (state.building) place += ', Building ' + state.building;
+      if (state.room) place += ', Room ' + state.room.room_num;
     }
     lines.push(place);
+    lines.push('When: ' + whenText());
     el('summary').textContent = lines.join('\n');
   }
  
@@ -305,7 +373,7 @@
     if (data === null) return;
     renderList('exam-results', data.exams,
       (e) => e.e_name,
-      (e) => e.e_subject + ' ' + e.e_level,
+      (e) => [e.e_subject, e.e_level].filter(Boolean).join(' '),   // some exams have no level
       pickExam);
   }
  
@@ -382,7 +450,7 @@
     const rooms = data.roomsFound
       .filter((r) => r.r_building === state.building)
       .map((r) => ({ id: r.r_id, building: r.r_building, room_num: r.r_room_num }));
-    renderList('room-results', rooms, (r) => 'Room ' + r.room_num, (r) => 'room_id ' + r.id, pickRoom);
+    renderList('room-results', rooms, (r) => 'Room ' + r.room_num, null, pickRoom);
   }
  
   function pickRoom(room) {
@@ -437,6 +505,10 @@
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   el('date').min = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+
+  // Keep the Review box up to date as the date and time change
+  el('date').addEventListener('input', updateSummary);
+  el('time').addEventListener('input', updateSummary);
  
   // ---------- create + reset ----------
  

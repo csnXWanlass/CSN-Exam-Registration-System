@@ -1,18 +1,19 @@
 {# ================================================================
-   faculty_sessions.html: the exam sessions the logged-in faculty member is
-   PROCTORING (conducting). It's laid out like the student exams page, but
-   read-only: there is no Register button. Each session has:
-     - an Activity button that opens a panel with two lists you can switch between:
-         Active registrations (name, email, when they registered)
-         Cancelled (name, email, when they cancelled)
-     - a Cancel session button that cancels the session and all of its active registrations
+   Faculty reports page: a simple, filtered list of the exam sessions the signed-in
+   faculty member is PROCTORING.
+
+   What it shows:
+     - a filter bar: search text, "when" (upcoming / past / all) and session status
+     - one table row per session: date, time, exam, location, seats filled, status
+     - a "Students" button on each row that opens the list of registered students
+       (name, email, status, when they registered) and a Cancel session button
 
    The page itself is served by reports_page() in app.py, which passes in NO data.
    Everything on the page is loaded by the JavaScript at the bottom from the API:
-     GET  /api/faculty-report               the sessions and their registrations
+     GET  /api/faculty-report               the sessions and their registrations (with the filters)
      POST /api/faculty-report/<id>/cancel   cancel one session
 
-   Save this file as templates/faculty_sessions.html
+   Paste this into whichever template reports_page() renders.
    ================================================================ #}
 
 {# Use the shared page layout from base.html #}
@@ -24,109 +25,258 @@
 {# Everything below is inserted into the content area of base.html #}
 {% block content %}
 
-<section class="session-list">
+<section class="report">
   <h1>Reports</h1>
+  <p class="report__intro">Your proctored exam sessions. Use the filters to narrow the list, then open a session to see who is registered.</p>
 
-  {# Loading, error, and "nothing here" messages go here. role="status" makes screen readers announce changes. #}
-  <p id="report-status" class="report-status" role="status" aria-live="polite">Loading your sessions...</p>
+  {# FILTER BAR. The two dropdowns update the list as soon as they change; the search box updates as you type. #}
+  <form class="report__filters" id="report-filters" autocomplete="off">
+    <div class="report__field report__field--wide">
+      <label for="filter-q">Search</label>
+      <input type="search" id="filter-q" name="q" placeholder="Exam, subject, campus or student name">
+    </div>
 
-  {# The JavaScript fills this list with one <li> per session #}
-  <ul class="session-list__items" id="session-list"></ul>
+    <div class="report__field">
+      <label for="filter-when">Show</label>
+      <select id="filter-when" name="when">
+        <option value="upcoming" selected>Upcoming sessions</option>
+        <option value="past">Past sessions</option>
+        <option value="all">All dates</option>
+      </select>
+    </div>
+
+    <div class="report__field">
+      <label for="filter-status">Session status</label>
+      <select id="filter-status" name="session_status">
+        <option value="">Any status</option>
+        <option value="Active">Active</option>
+        <option value="Cancelled">Cancelled</option>
+        <option value="Complete">Complete</option>
+      </select>
+    </div>
+
+    <div class="report__buttons">
+      <button type="submit" class="report__search">Search</button>
+      <button type="button" class="report__clear" id="report-clear">Clear</button>
+    </div>
+  </form>
+
+  {# Loading, error, and result-count messages go here. role="status" makes screen readers announce changes. #}
+  <p class="report__status" id="report-status" role="status" aria-live="polite">Loading your sessions...</p>
+
+  {# The JavaScript fills the table body with two rows per session: the session itself and its student list #}
+  <div class="table-wrap">
+    <table class="data-table report__table" id="report-table" hidden>
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col">Time</th>
+          <th scope="col">Exam</th>
+          <th scope="col">Location</th>
+          <th scope="col">Seats</th>
+          <th scope="col">Status</th>
+          <th scope="col"><span class="visually-hidden">Students</span></th>
+        </tr>
+      </thead>
+      <tbody id="report-body"></tbody>
+    </table>
+  </div>
 </section>
 
+{# Cancel confirmation popup. One dialog, reused for every session; askConfirm() in the script fills it in. #}
+<dialog class="confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-title">
+  <form method="dialog" class="confirm-dialog__body">
+    <h2 class="confirm-dialog__title" id="confirm-title"></h2>
+    <p class="confirm-dialog__exam" id="confirm-exam"></p>
+    <p class="confirm-dialog__detail" id="confirm-detail"></p>
+    <div class="confirm-dialog__actions">
+      <button type="submit" value="no" class="confirm-dialog__keep" id="confirm-no"></button>
+      <button type="submit" value="yes" class="confirm-dialog__danger" id="confirm-yes"></button>
+    </div>
+  </form>
+</dialog>
+
 <style>
-  /* Everything is scoped under .session-list / .session-entry so it won't fight your site CSS.
-     Fonts and text color are inherited from the rest of the site. */
+  /* Everything is scoped under .report / .confirm-dialog so it won't fight your site CSS.
+     Colors come from the variables in style.css (--brand, --line, and so on). */
 
-  /* Centers the page content and limits its width */
-  .session-list { max-width: 56rem; margin: 0 auto; padding: 1.5rem 1rem; }
-  .session-list__items { list-style: none; margin: 0; padding: 0; }
-  .report-status { min-height: 1.5rem; margin-bottom: 0.5rem; }
+  .report { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1rem; }
+  .report h1 { font-size: clamp(1.8rem, 4vw, 2.4rem); }
+  .report__intro { margin-top: 0.75rem; color: var(--ink-soft); }
 
-  /* Each session is a two-column grid: details on the left, location on the right */
-  .session-entry {
+  /* The filter bar: boxed, and the fields flow into as many columns as fit */
+  .report__filters {
     display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 1rem 2rem;
-    padding: 1.25rem 0;
-    border-bottom: 1px solid rgba(128, 128, 128, 0.4);
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: 1rem 1.5rem;
+    margin-top: 1.75rem;
+    padding: 1.25rem;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 4px;
   }
-  .session-entry:first-child { border-top: 1px solid rgba(128, 128, 128, 0.4); }
-
-  .session-entry__name { margin: 0 0 0.75rem; font-size: 1.25rem; }
-
-  /* Subject, level, date, etc. flow into as many columns as fit */
-  .session-entry__facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-    gap: 0.6rem 1.5rem;
-    margin: 0;
+  .report__field { display: grid; gap: 0.3rem; align-content: start; }
+  .report__field--wide { grid-column: 1 / -1; }
+  .report__field label { font-weight: 700; }
+  .report__field input,
+  .report__field select {
+    width: 100%;
+    min-width: 0;
+    font: inherit;
+    padding: 0.55rem 0.7rem;
+    border: 2px solid var(--line);
+    border-radius: 4px;
+    background: var(--white);
+    color: var(--ink);
   }
-  .session-entry__facts dt, .session-entry__location dt { font-size: 0.85rem; opacity: 0.7; }   /* small faded label */
-  .session-entry__facts dd, .session-entry__location dd { margin: 0; font-weight: 600; }          /* bold value */
+  .report__field input:focus-visible,
+  .report__field select:focus-visible { border-color: var(--brand); }
 
-  /* The collapsible description/campus section */
-  .session-entry__more { margin-top: 1rem; }
-  .session-entry__more summary { cursor: pointer; font-weight: 600; }
-  .session-entry__more-body { padding: 0.75rem 0 0 1rem; max-width: 40rem; }
-  .session-entry__more-body address { font-style: normal; margin-top: 0.75rem; }
+  .report__buttons { display: flex; gap: 0.75rem; align-items: end; }
+  .report__search,
+  .report__clear {
+    font: inherit;
+    font-weight: 700;
+    padding: 0.6rem 1.4rem;
+    border-radius: 4px;
+    border: 2px solid var(--brand);
+    cursor: pointer;
+  }
+  .report__search { background: var(--brand); color: var(--white); }
+  .report__search:hover { background: var(--brand-dark); border-color: var(--brand-dark); }
+  .report__clear { background: transparent; color: var(--brand); }
+  .report__clear:hover { background: var(--white); }
 
-  /* Right column: campus, building, room, and the buttons */
-  .session-entry__location { align-self: start; text-align: right; min-width: 9rem; max-width: 16rem; }
-  .session-entry__location dl { margin: 0 0 1rem; }
-  .session-entry__location div { margin-bottom: 0.5rem; }
-  .session-entry__buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
+  .report__status { margin: 1.25rem 0 0; min-height: 1.6em; color: var(--ink-soft); }
+  .report__status--error {
+    padding: 0.75rem 1rem;
+    background: #fdeceb;
+    border-left: 4px solid #b3261e;
+    color: #7a1a14;
+  }
 
-  /* Activity, Cancel session, and filter buttons */
-  .activity-toggle, .activity-filter, .session-cancel { padding: 0.5rem 1.2rem; font: inherit; font-weight: 600; cursor: pointer; }
-  .session-cancel:disabled { cursor: not-allowed; opacity: 0.6; }
-  .activity-toggle[aria-expanded="true"] { border-width: 2px; }   /* looks "pressed" while the panel is open */
-  .activity-filter[aria-pressed="true"] { border-width: 2px; text-decoration: underline; }   /* the selected filter */
+  /* The table (the base look comes from .data-table in style.css) */
+  .report .table-wrap { position: relative; }   /* keeps the visually-hidden header text inside the scrolling box */
+  .report__table[hidden] { display: none; }   /* makes the hidden attribute win over any other display rule */
+  .report__table { margin-top: 0; }
+  .report__table td { vertical-align: top; }
+  .report__table .cell-main { font-weight: 700; }
+  .report__table .cell-sub { display: block; font-size: 0.9rem; color: var(--ink-soft); }
+  .report__table .cell-nowrap { white-space: nowrap; }
 
-  /* Activity panel: spans both columns of the card, below the details */
-  .session-entry__activity { grid-column: 1 / -1; padding-top: 0.5rem; }
-  .session-entry__activity[hidden], .activity-table[hidden] { display: none; }   /* makes the hidden attribute win over any other display rule */
-  .activity-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+  /* Status badges, in the same colors as the student history page */
+  .report-badge {
+    display: inline-block;
+    padding: 0.15rem 0.7rem;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 0.85rem;
+    border: 1px solid transparent;
+  }
+  .report-badge--Active    { background: #e8f3ea; color: #1b4d1f; border-color: #2e7d32; }
+  .report-badge--Cancelled { background: #fdeceb; color: #7a1a14; border-color: #b3261e; }
+  .report-badge--Complete  { background: #e6ecf7; color: var(--brand-dark); border-color: var(--brand); }
 
-  /* Student tables scroll sideways on narrow screens instead of breaking the page */
-  .activity-scroll { overflow-x: auto; }
-  .activity-table table { width: 100%; border-collapse: collapse; }
-  .activity-table th, .activity-table td {
-    text-align: left;
-    padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid rgba(128, 128, 128, 0.35);
+  /* Students button: looks "pressed" while its list is open */
+  .report-toggle {
+    font: inherit;
+    font-weight: 700;
+    padding: 0.4rem 0.9rem;
+    border-radius: 4px;
+    border: 2px solid var(--brand);
+    background: transparent;
+    color: var(--brand);
+    cursor: pointer;
     white-space: nowrap;
   }
-  .activity-table th { font-size: 0.85rem; opacity: 0.8; }
+  .report-toggle:hover { background: var(--paper); }
+  .report-toggle[aria-expanded="true"] { background: var(--brand); color: var(--white); }
+
+  /* The student list that opens under a session */
+  .report-detail[hidden] { display: none; }
+  .report-detail td { background: var(--paper); padding: 1rem 1.25rem 1.25rem; }
+  .report-detail__title { margin: 0 0 0.5rem; font-size: 1.05rem; }
+  .report-detail__empty { margin: 0 0 0.75rem; color: var(--ink-soft); }
+  .report-students { width: 100%; border-collapse: collapse; background: var(--white); margin-bottom: 1rem; }
+  .report-students th,
+  .report-students td {
+    text-align: left;
+    padding: 0.45rem 0.75rem;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+  }
+  .report-students th { font-size: 0.85rem; color: var(--ink-soft); }
+
+  /* Cancel session button: red outline so it reads as a "careful" action */
+  .report-cancel {
+    font: inherit;
+    font-weight: 700;
+    padding: 0.45rem 1rem;
+    border-radius: 4px;
+    border: 2px solid #b3261e;
+    background: transparent;
+    color: #7a1a14;
+    cursor: pointer;
+  }
+  .report-cancel:hover { background: #fdeceb; }
+  .report-cancel:disabled { opacity: 0.6; cursor: default; }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
 
   /* Visible outline when navigating with the keyboard (Tab key) */
-  .session-entry__more summary:focus-visible,
-  .activity-toggle:focus-visible,
-  .activity-filter:focus-visible,
-  .session-cancel:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+  .report-toggle:focus-visible,
+  .report-cancel:focus-visible,
+  .report__search:focus-visible,
+  .report__clear:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
 
-  /* On phones, stack the details above the location instead of side by side */
-  @media (max-width: 600px) {
-    .session-entry { grid-template-columns: 1fr; }
-    .session-entry__location { text-align: left; }
-    .session-entry__buttons { justify-content: flex-start; }
+  /* Cancel confirmation popup */
+  .confirm-dialog {
+    width: min(26rem, calc(100vw - 2rem));
+    padding: 0;                       /* padding lives on the form, so a click on the dialog itself means a click outside */
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--white);
+    color: var(--ink);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
   }
+  .confirm-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+  .confirm-dialog__body { padding: 1.25rem 1.5rem 1.5rem; }
+  .confirm-dialog__title { margin: 0 0 0.75rem; font-size: 1.2rem; }
+  .confirm-dialog__exam { margin: 0 0 0.35rem; font-weight: 700; }
+  .confirm-dialog__detail { margin: 0; color: var(--ink-soft); }
+  .confirm-dialog__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; }
+  .confirm-dialog__actions button { font: inherit; font-weight: 700; padding: 0.6rem 1.2rem; border-radius: 4px; cursor: pointer; }
+  .confirm-dialog__keep { background: transparent; color: var(--brand); border: 2px solid var(--brand); }
+  .confirm-dialog__keep:hover { background: var(--paper); }
+  .confirm-dialog__danger { background: #b3261e; color: var(--white); border: 2px solid #b3261e; }
+  .confirm-dialog__danger:hover { background: #8f1d17; border-color: #8f1d17; }
+  .confirm-dialog__actions button:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
 </style>
 
 <script>
   // ================================================================
-  // Runs in the browser. Loads this faculty member's sessions from the API,
-  // groups the rows by session, and builds the cards. Also handles the Activity
-  // panels, the Active/Cancelled filters, and the Cancel session button.
+  // Runs in the browser. Asks the API for this faculty member's sessions (with whatever
+  // filters are set), groups the rows by session, and builds the table. Also handles the
+  // Students buttons and the Cancel session button.
   // ================================================================
 
   const API = '/api/faculty-report';
-  const list = document.getElementById('session-list');
+  const form = document.getElementById('report-filters');
+  const table = document.getElementById('report-table');
+  const body = document.getElementById('report-body');
   const statusBox = document.getElementById('report-status');
+  const dialog = document.getElementById('confirm-dialog');
 
   // ---------- helpers ----------
 
-  // Small helper that builds an element: h('div', {class: 'x'}, child, 'text', ...).
+  // Small helper that builds an element: h('td', {class: 'x'}, child, 'text', ...).
   // append() turns strings into plain text, so nothing from the database is ever treated as HTML.
   function h(tag, attrs, ...children) {
     const node = document.createElement(tag);
@@ -141,16 +291,12 @@
     return node;
   }
 
-  // One label/value pair for the <dl> lists
-  function fact(label, value) {
-    return h('div', null, h('dt', null, label), h('dd', null, value));
-  }
-
-  // "2026-12-05" -> "Saturday, December 5, 2026"
+  // "2026-12-05" -> "Sat, Dec 5, 2026".
+  // The date is split by hand because new Date("2026-12-05") is read as UTC and can show the day before.
   function fmtDate(text) {
     const [year, month, day] = text.split('-').map(Number);
     return new Date(year, month - 1, day).toLocaleDateString('en-US',
-      { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+      { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
   }
 
   // "09:30:00" -> "9:30 AM"
@@ -160,198 +306,296 @@
       { hour: 'numeric', minute: '2-digit' });
   }
 
-  // "2026-11-03T09:14:22" -> "Nov 03, 2026 at 9:14 AM", or "Not recorded" if there is none
+  // "2026-11-03T09:14:22" -> "Nov 3, 2026, 9:14 AM", or a dash if there is none
   function fmtStamp(iso) {
-    if (!iso) return 'Not recorded';
-    const when = new Date(iso);
-    return when.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
-      + ' at ' + when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    if (!iso) return '—';
+    return new Date(iso).toLocaleString('en-US',
+      { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
   }
+
+  // a Date as 2026-12-05, which is how the API wants dates
+  function isoDay(date) {
+    const pad = function (n) { return String(n).padStart(2, '0'); };
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+  }
+
+  function showStatus(text, isError) {
+    statusBox.textContent = text;
+    statusBox.classList.toggle('report__status--error', Boolean(isError));
+  }
+
+  // ---------- the confirmation popup ----------
+
+  // Shows the popup and waits for the answer.
+  // Returns a promise that is true if the red button was pressed, and false for the other
+  // button, the Esc key, or a click outside the popup. Nothing is sent to Flask until it is true.
+  function askConfirm(title, exam, detail, yesLabel, noLabel) {
+    // Very old browsers have no <dialog>: fall back to the browser's own box
+    if (typeof dialog.showModal !== 'function') {
+      return Promise.resolve(window.confirm(title + ' ' + exam));
+    }
+    return new Promise(function (resolve) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-exam').textContent = exam;
+      document.getElementById('confirm-detail').textContent = detail;
+      document.getElementById('confirm-yes').textContent = yesLabel;
+      document.getElementById('confirm-no').textContent = noLabel;
+      dialog.returnValue = '';   // forget the answer from last time
+      // { once: true } removes the listener after it runs, so answers never pile up
+      dialog.addEventListener('close', function () {
+        resolve(dialog.returnValue === 'yes');
+      }, { once: true });
+      dialog.showModal();
+    });
+  }
+
+  // A click on the dark area around the popup works like the "keep" button
+  dialog.addEventListener('click', function (event) {
+    if (event.target === dialog) dialog.close('no');
+  });
 
   // ---------- turning the API rows into sessions ----------
 
-  // The API sends one row per registration (a session with no registrations is one row
-  // with empty student fields). Gather the rows for each session into one group.
+  // The API sends one row per registration (a session with no registrations is one row with
+  // empty student fields). Gather the rows for each session into one group.
   function groupSessions(rows) {
     const bySession = new Map();
     for (const row of rows) {
       if (!bySession.has(row.session_id)) {
-        bySession.set(row.session_id, { info: row, active: [], cancelled: [] });
+        bySession.set(row.session_id, { info: row, students: [] });
       }
-      const group = bySession.get(row.session_id);
-      if (row.registration_status === 'Active') group.active.push(row);
-      else if (row.registration_status === 'Cancelled') group.cancelled.push(row);
+      if (row.registration_status) bySession.get(row.session_id).students.push(row);
     }
-    // soonest session first (the API sends newest first)
-    return [...bySession.values()].sort(function (a, b) {
-      return (a.info.session_date + a.info.session_time).localeCompare(b.info.session_date + b.info.session_time);
-    });
+    return [...bySession.values()];
   }
 
-  // ---------- building the page ----------
+  // ---------- building the table ----------
 
-  // A table of students. dateLabel is the last column's heading, dateKey is which field it shows.
-  function studentTable(rows, dateLabel, dateKey) {
-    return h('div', { class: 'activity-scroll' },
-      h('table', null,
+  // Every session on the page, by ID, so the Cancel button can look up its session's details
+  const groupsById = new Map();
+  function groupFor(sessionId) { return groupsById.get(String(sessionId)); }
+
+  // The student list that opens under a session
+  function buildDetail(group, panelId) {
+    const s = group.info;
+    // Active students first, then Cancelled and Complete (the API already sorts by last name)
+    const order = { Active: 0, Complete: 1, Cancelled: 2 };
+    const students = group.students.slice().sort(function (a, b) {
+      return order[a.registration_status] - order[b.registration_status];
+    });
+
+    const content = [h('h3', { class: 'report-detail__title' }, 'Students for ' + s.exam_name)];
+
+    if (students.length === 0) {
+      content.push(h('p', { class: 'report-detail__empty' },
+        'No students match this view of the session.'));
+    } else {
+      content.push(h('table', { class: 'report-students' },
         h('thead', null,
           h('tr', null,
             h('th', { scope: 'col' }, 'Student'),
             h('th', { scope: 'col' }, 'Email'),
-            h('th', { scope: 'col' }, dateLabel))),
+            h('th', { scope: 'col' }, 'Status'),
+            h('th', { scope: 'col' }, 'Registered'))),
         h('tbody', null,
-          ...rows.map(function (row) {
+          ...students.map(function (row) {
             return h('tr', null,
               h('td', null, row.first_name + ' ' + row.last_name),
-              h('td', null, row.email),
-              h('td', null, fmtStamp(row[dateKey])));
+              h('td', null, row.email || '—'),
+              h('td', null, h('span', { class: 'report-badge report-badge--' + row.registration_status },
+                              row.registration_status)),
+              h('td', null, fmtStamp(row.registered_at)));
           }))));
+    }
+
+    // only a session that is still Active can be cancelled
+    if (s.session_status === 'Active') {
+      content.push(h('button', { type: 'button', class: 'report-cancel',
+                                 'data-session-id': s.session_id }, 'Cancel this session'));
+    }
+
+    return h('tr', { class: 'report-detail', id: panelId, hidden: true },
+      h('td', { colspan: '7' }, ...content));
   }
 
-  // One of the lists inside the activity panel (shown or hidden by the filter buttons)
-  function activityList(name, rows, emptyText, dateLabel, dateKey, hidden) {
-    return h('div', { class: 'activity-table', 'data-list': name, hidden: hidden },
-      rows.length ? studentTable(rows, dateLabel, dateKey) : h('p', null, emptyText));
-  }
-
-  // One session card
-  function buildSession(group) {
+  // The two rows for one session: the summary row and its (hidden) student list
+  function buildRows(group) {
     const s = group.info;
-    const taken = group.active.length;
+    groupsById.set(String(s.session_id), group);
+    const taken = s.taken !== undefined ? s.taken : 0;
     const full = taken >= s.capacity;
-    const isActive = s.session_status === 'Active';
-    const panelId = 'activity-' + s.session_id;
+    const panelId = 'students-' + s.session_id;
+    const level = s.exam_level ? ' ' + s.exam_level : '';
 
-    // LEFT SIDE: exam name and details
-    const main = h('div', { class: 'session-entry__main' },
-      h('h2', { class: 'session-entry__name' },
-        s.exam_name + (s.session_status === 'Cancelled' ? ' (Cancelled)' : '')),
-      h('dl', { class: 'session-entry__facts' },
-        fact('Subject', s.subject),
-        fact('Level', s.exam_level),
-        fact('Date', fmtDate(s.session_date)),
-        fact('Time', fmtTime(s.session_time)),
-        fact('Students registered', taken + ' of ' + s.capacity + (full ? ' (Full)' : ''))),
-      h('details', { class: 'session-entry__more' },
-        h('summary', null, 'Description and campus details'),
-        h('div', { class: 'session-entry__more-body' },
-          h('p', null, s.description || 'No description provided.'),
-          h('address', null, s.campus, h('br'), s.address))));
+    const summary = h('tr', { class: 'report-row', 'data-session-id': s.session_id },
+      h('td', { class: 'cell-nowrap' }, fmtDate(s.session_date)),
+      h('td', { class: 'cell-nowrap' }, fmtTime(s.session_time)),
+      h('td', null,
+        h('span', { class: 'cell-main' }, s.exam_name),
+        h('span', { class: 'cell-sub' }, s.subject + level)),
+      h('td', null,
+        h('span', { class: 'cell-main' }, s.campus),
+        h('span', { class: 'cell-sub' }, 'Building ' + s.building + ', Room ' + s.room_num)),
+      h('td', { class: 'cell-nowrap' },
+        taken + ' of ' + s.capacity,
+        full && h('span', { class: 'cell-sub' }, 'Full')),
+      h('td', null,
+        h('span', { class: 'report-badge report-badge--' + s.session_status }, s.session_status)),
+      h('td', null,
+        h('button', { type: 'button', class: 'report-toggle', 'aria-expanded': 'false',
+                      'aria-controls': panelId,
+                      'aria-label': 'Students for ' + s.exam_name }, 'Students')));
 
-    // RIGHT SIDE: where the exam is, plus the buttons
-    const location = h('div', { class: 'session-entry__location' },
-      h('dl', null,
-        fact('Campus', s.campus),
-        fact('Building', s.building),
-        fact('Room', s.room_num)),
-      h('div', { class: 'session-entry__buttons' },
-        h('button', { type: 'button', class: 'activity-toggle',
-                      'aria-expanded': 'false', 'aria-controls': panelId }, 'Activity'),
-        // only a session that is still Active can be cancelled
-        isActive && h('button', { type: 'button', class: 'session-cancel',
-                                  'data-session-id': s.session_id }, 'Cancel session')));
-
-    // ACTIVITY PANEL: hidden until the Activity button is clicked
-    const activity = h('section', { class: 'session-entry__activity', id: panelId, hidden: true,
-                                    'aria-label': 'Student activity for ' + s.exam_name },
-      h('div', { class: 'activity-filters', role: 'group', 'aria-label': 'Filter student activity' },
-        h('button', { type: 'button', class: 'activity-filter', 'data-filter': 'active',
-                      'aria-pressed': 'true' }, 'Active registrations (' + group.active.length + ')'),
-        h('button', { type: 'button', class: 'activity-filter', 'data-filter': 'cancelled',
-                      'aria-pressed': 'false' }, 'Cancelled (' + group.cancelled.length + ')')),
-      activityList('active', group.active, 'No active registrations for this session.',
-                   'Registered', 'registered_at', false),
-      activityList('cancelled', group.cancelled, 'No cancelled registrations for this session.',
-                   'Cancelled', 'cancelled_at', true));
-
-    return h('li', { class: 'session-entry' }, main, location, activity);
+    return [summary, buildDetail(group, panelId)];
   }
 
   // ---------- loading from the API ----------
 
-  // today's date as 2026-12-05, so only upcoming sessions are requested
-  function today() {
+  // Turns the filter bar into the web address's ?q=...&session_status=... part.
+  // Only the filters that are filled in are sent.
+  function buildQuery() {
+    const params = new URLSearchParams();
+    const text = document.getElementById('filter-q').value.trim();
+    if (text) params.set('q', text);
+
+    const status = document.getElementById('filter-status').value;
+    if (status) params.set('session_status', status);
+
+    // "Upcoming" = today or later. "Past" = yesterday or earlier.
+    const when = document.getElementById('filter-when').value;
     const now = new Date();
-    const pad = function (n) { return String(n).padStart(2, '0'); };
-    return now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+    if (when === 'upcoming') params.set('date_from', isoDay(now));
+    if (when === 'past') params.set('date_to', isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)));
+    return params;
   }
 
+  // used to ignore an old answer that arrives after a newer search was started
+  let latestRequest = 0;
+
   async function loadSessions() {
-    statusBox.textContent = 'Loading your sessions...';
+    const thisRequest = ++latestRequest;
+    showStatus('Loading your sessions...', false);
+
     try {
-      const response = await fetch(API + '?date_from=' + today());
+      const response = await fetch(API + '?' + buildQuery().toString());
+      if (thisRequest !== latestRequest) return;
       if (response.status === 401) { window.location.href = "{{ url_for('Index') }}"; return; }
       const data = await response.json().catch(function () { return {}; });
 
       if (!response.ok) {
-        statusBox.textContent = data.error || 'Could not load your sessions.';
+        table.hidden = true;
+        showStatus(data.error || 'Could not load your sessions.', true);
         return;
       }
 
-      list.replaceChildren(...groupSessions(data.sessions).map(buildSession));
-      statusBox.textContent = list.children.length
-        ? ''
-        : 'You are not assigned as the proctor for any upcoming exam sessions.';
+      const groups = groupSessions(data.sessions);
+
+      // Upcoming sessions soonest first; past sessions and "all dates" newest first
+      const upcoming = document.getElementById('filter-when').value === 'upcoming';
+      groups.sort(function (a, b) {
+        const left = a.info.session_date + a.info.session_time;
+        const right = b.info.session_date + b.info.session_time;
+        return upcoming ? left.localeCompare(right) : right.localeCompare(left);
+      });
+
+      body.replaceChildren(...groups.flatMap(buildRows));
+      table.hidden = groups.length === 0;
+
+      if (groups.length === 0) {
+        showStatus('No sessions match these filters.', false);
+      } else {
+        const students = groups.reduce(function (sum, g) { return sum + (g.info.taken || 0); }, 0);
+        showStatus(groups.length + (groups.length === 1 ? ' session' : ' sessions')
+          + ' · ' + students + (students === 1 ? ' student registered' : ' students registered'), false);
+      }
     } catch (error) {
-      statusBox.textContent = 'Could not reach the server. Please try again.';
+      if (thisRequest !== latestRequest) return;
+      table.hidden = true;
+      showStatus('Could not reach the server. Please try again.', true);
     }
   }
 
   // ---------- cancelling a session ----------
 
   async function cancelSession(button) {
-    if (!confirm('Cancel this session? Every active registration for it will be cancelled too.')) return;
-    button.disabled = true;
+    const group = groupFor(button.dataset.sessionId);
+    if (!group) return;
+    const s = group.info;
+    const where = s.campus + ', Building ' + s.building + ', Room ' + s.room_num;
+    const taken = s.taken || 0;
+
+    const confirmed = await askConfirm(
+      'Cancel this session?',
+      s.exam_name,
+      fmtDate(s.session_date) + ' at ' + fmtTime(s.session_time) + ' · ' + where + '. '
+        + (taken === 1 ? 'The 1 registered student' : 'All ' + taken + ' registered students')
+        + ' will be cancelled too.',
+      'Yes, cancel session',
+      'Keep session'
+    );
+    if (!confirmed) return;
+
+    button.disabled = true;   // prevents double-clicks while waiting
     try {
-      const response = await fetch(API + '/' + button.dataset.sessionId + '/cancel', { method: 'POST' });
+      const response = await fetch(API + '/' + s.session_id + '/cancel', { method: 'POST' });
       if (response.status === 401) { window.location.href = "{{ url_for('Index') }}"; return; }
       const result = await response.json().catch(function () { return {}; });
 
       if (response.ok) {
-        await loadSessions();                          // redraw the cards with the new statuses
-        statusBox.textContent = result.message;        // then show the confirmation
+        await loadSessions();                 // redraw the table with the new statuses
+        showStatus(result.message || 'Session cancelled.', false);   // then show the confirmation
       } else {
-        statusBox.textContent = result.error || 'Could not cancel the session.';
+        showStatus(result.error || 'Could not cancel the session.', true);
         button.disabled = false;
       }
     } catch (error) {
-      statusBox.textContent = 'Could not reach the server. Please try again.';
+      showStatus('Could not reach the server. Please try again.', true);
       button.disabled = false;
     }
   }
 
-  // ---------- clicks ----------
-  // The cards are built by JavaScript after the page loads, so one listener on the list
+  // ---------- events ----------
+
+  // The rows are built by JavaScript after the page loads, so one listener on the table body
   // handles every button inside it.
-  list.addEventListener('click', function (event) {
-    // Activity button: show or hide this session's panel
-    const toggle = event.target.closest('.activity-toggle');
+  body.addEventListener('click', function (event) {
+    // Students button: show or hide that session's student list
+    const toggle = event.target.closest('.report-toggle');
     if (toggle) {
       const panel = document.getElementById(toggle.getAttribute('aria-controls'));
-      const willOpen = panel.hidden;                   // hidden now means it is about to open
+      const willOpen = panel.hidden;          // hidden now means it is about to open
       panel.hidden = !willOpen;
       toggle.setAttribute('aria-expanded', String(willOpen));
       return;
     }
 
-    // Filter buttons: show the list whose data-list matches the clicked button's data-filter
-    const filter = event.target.closest('.activity-filter');
-    if (filter) {
-      const panel = filter.closest('.session-entry__activity');     // only change this session's panel
-      panel.querySelectorAll('.activity-filter').forEach(function (other) {
-        other.setAttribute('aria-pressed', String(other === filter));
-      });
-      panel.querySelectorAll('.activity-table').forEach(function (table) {
-        table.hidden = table.dataset.list !== filter.dataset.filter;
-      });
-      return;
-    }
-
-    // Cancel session button
-    const cancel = event.target.closest('.session-cancel');
+    // Cancel this session button
+    const cancel = event.target.closest('.report-cancel');
     if (cancel) cancelSession(cancel);
   });
 
-  loadSessions();
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();   // stay on the page instead of reloading it
+    loadSessions();
+  });
+
+  // The dropdowns search as soon as they change
+  document.getElementById('filter-when').addEventListener('change', loadSessions);
+  document.getElementById('filter-status').addEventListener('change', loadSessions);
+
+  // The search box waits for a short pause in typing, so it isn't asking the server on every keystroke
+  let typingTimer = null;
+  document.getElementById('filter-q').addEventListener('input', function () {
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(loadSessions, 350);
+  });
+
+  // Clear goes back to the starting view: upcoming sessions, any status, no search text
+  document.getElementById('report-clear').addEventListener('click', function () {
+    form.reset();
+    loadSessions();
+  });
+
+  loadSessions();   // show the upcoming sessions as soon as the page opens
 </script>
 {% endblock %}

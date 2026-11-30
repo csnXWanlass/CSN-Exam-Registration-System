@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 
-{% block title %}Register for an exam{% endblock %}
+{% block title %}Register for an Exam{% endblock %}
 
 {% block content %}
 <section class="exam-list">
-  <h1>Register for an exam</h1>
+  <h1>Register for an Exam</h1>
   <p class="exam-list__intro">Work down the form. Each choice narrows the options in the next one.</p>
 
   {# session_data comes from exam_selection() in app.py: one entry for every session that can still be booked
@@ -14,7 +14,7 @@
 
     {# STEP 1: which exam. Subject, Course (the course number) and Exam come from the exams table. #}
     <fieldset class="exam-step">
-      <legend>1. Choose your exam</legend>
+      <legend>1. Choose Your Exam</legend>
       <div class="exam-step__fields">
         <div class="exam-field">
           <label for="select-subject">Subject</label>
@@ -34,7 +34,7 @@
 
     {# STEP 2: optional filters. Leaving them on "Any" shows every location. #}
     <fieldset class="exam-step">
-      <legend>2. Narrow by location <span class="exam-step__optional">(optional)</span></legend>
+      <legend>2. Narrow by Location <span class="exam-step__optional">(optional)</span></legend>
       <div class="exam-step__fields">
         <div class="exam-field">
           <label for="select-campus">Campus</label>
@@ -53,7 +53,7 @@
 
     {# STEP 3: date (dropdown), then time (radio buttons) #}
     <fieldset class="exam-step">
-      <legend>3. Pick a date and time</legend>
+      <legend>3. Pick a Date and Time</legend>
       <div class="exam-step__fields">
         <div class="exam-field exam-field--wide">
           <label for="select-date">Date</label>
@@ -76,13 +76,12 @@
   {# Confirmation popup. There is only one, and the script fills it in for whichever session was chosen. #}
   <dialog class="confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-title">
     <form method="dialog" class="confirm-dialog__body">
-      <h2 class="confirm-dialog__title" id="confirm-title">Register for this exam?</h2>
+      <h2 class="confirm-dialog__title" id="confirm-title">Register for This Exam?</h2>
       <p class="confirm-dialog__exam" id="confirm-exam"></p>
-      <p class="confirm-dialog__detail" id="confirm-when"></p>
-      <p class="confirm-dialog__detail" id="confirm-where"></p>
+      <p class="confirm-dialog__detail" id="confirm-detail"></p>
       <div class="confirm-dialog__actions">
-        <button type="submit" value="cancel" class="confirm-dialog__cancel">Cancel</button>
-        <button type="submit" value="confirm" class="confirm-dialog__ok">Register</button>
+        <button type="submit" value="cancel" class="confirm-dialog__keep">Go Back</button>
+        <button type="submit" value="confirm" class="confirm-dialog__ok">Yes, Register</button>
       </div>
     </form>
   </dialog>
@@ -171,6 +170,28 @@
   .exam-status { margin: 0; min-height: 1.6em; }
   .exam-status--ok { color: #1b4d1f; font-weight: 700; }
   .exam-status--error { color: #7a1a14; font-weight: 700; }
+  /* Confirmation popup (same look as the cancel popups on My reservations and Reports) */
+  .confirm-dialog {
+    width: min(26rem, calc(100vw - 2rem));
+    padding: 0;                       /* padding lives on the form, so a click on the dialog itself means a click outside */
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--white);
+    color: var(--ink);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+  }
+  .confirm-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+  .confirm-dialog__body { padding: 1.25rem 1.5rem 1.5rem; }
+  .confirm-dialog__title { margin: 0 0 0.75rem; font-size: 1.2rem; }
+  .confirm-dialog__exam { margin: 0 0 0.35rem; font-weight: 700; }
+  .confirm-dialog__detail { margin: 0; color: var(--ink-soft); }
+  .confirm-dialog__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; }
+  .confirm-dialog__actions button { font: inherit; font-weight: 700; padding: 0.6rem 1.2rem; border-radius: 4px; cursor: pointer; }
+  .confirm-dialog__keep { background: transparent; color: var(--brand); border: 2px solid var(--brand); }
+  .confirm-dialog__keep:hover { background: var(--paper); }
+  .confirm-dialog__ok { background: var(--brand); color: var(--white); border: 2px solid var(--brand); }
+  .confirm-dialog__ok:hover { background: var(--brand-dark); border-color: var(--brand-dark); }
+  .confirm-dialog__actions button:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
 </style>
 
 
@@ -394,8 +415,9 @@
 
     pendingSession = s;
     document.getElementById('confirm-exam').textContent = s.exam_name;
-    document.getElementById('confirm-when').textContent = s.date_label + ' at ' + s.time_label;
-    document.getElementById('confirm-where').textContent = s.campus + ', Building ' + s.building + ', Room ' + s.room_num;
+    document.getElementById('confirm-detail').textContent = s.date_label + ' at ' + s.time_label + ' · '
+      + s.campus + ', Building ' + s.building + ', Room ' + s.room_num
+      + '. You can cancel later from My reservations.';
     dialog.returnValue = '';   // forget the answer from last time
     dialog.showModal();
   });
