@@ -31,7 +31,7 @@ It also has the cancel route (requirement 12):
 from datetime import datetime
 
 from flask import Blueprint, jsonify, request, session
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.exc import SQLAlchemyError
 from pydantic import ValidationError
 
@@ -84,14 +84,17 @@ def registration_history():
     #                   would return: {"q": "CIT": "status": "Active"}
     text = request.args.get("q", "").strip()  # Returns the value after "q="
     if text:
+        # Every word typed must match at least one of the fields below, so "ENG 101" finds
+        # subject ENG with level 101 even though no single column holds the whole phrase.
         # autoescape=True treats % and _ in the search text as plain characters
-        query = query.where(or_(
-            Exams.exam_name.contains(text, autoescape=True),
-            Exams.subject.contains(text, autoescape=True),
-            Exams.exam_level.contains(text, autoescape=True),
-            Campus.name.contains(text, autoescape=True),
-            Campus.address.contains(text, autoescape=True),
-        ))
+        for word in text.split():
+            query = query.where(or_(
+                Exams.exam_name.contains(word, autoescape=True),
+                Exams.subject.contains(word, autoescape=True),
+                Exams.exam_level.contains(word, autoescape=True),
+                Campus.name.contains(word, autoescape=True),
+                Campus.address.contains(word, autoescape=True),
+            ))
 
     # Status: Active, Cancelled or Complete
     status = request.args.get("status", "").strip()
@@ -215,9 +218,24 @@ def proctor_history():
     #     return jsonify(error="Only faculty may use the faculty portal."), 403
 
     user = get_current_user()
+
+    # How many ACTIVE students each session really has. This is counted separately from the
+    # joined rows below, so the number stays right even when a search (for example a student's
+    # name) hides some of a session's registration rows.
+    taken = (
+        db.select(func.count())
+        .select_from(Registrations)
+        .where(
+            Registrations.session_id == Sessions.session_id,
+            Registrations.status == 'Active',
+        )
+        .correlate(Sessions)
+        .scalar_subquery()
+    )
+
     # The query to return the faculty member's owned sessions
     query = (
-            db.select(Sessions, Registrations, Exams, Rooms, Campus, Users)
+            db.select(Sessions, Registrations, Exams, Rooms, Campus, Users, taken.label('taken'))
             .select_from(Sessions)
             .outerjoin(Registrations, Sessions.session_id == Registrations.session_id)
             .outerjoin(Users, Users.user_id == Registrations.student_id)
@@ -235,16 +253,19 @@ def proctor_history():
     text = request.args.get("q", "").strip()  # Returns the value after "q=" or None if ""
     if text:
         # Search by exam details, location information, or student first/last name.
+        # Every word typed must match at least one of those fields, so "ENG 101" finds subject
+        # ENG with level 101, and "Ada Lovelace" finds a student by first and last name.
         # autoescape=True treats % and _ in the search text as plain characters
-        query = query.where(or_(
-            Exams.exam_name.contains(text, autoescape=True),
-            Exams.subject.contains(text, autoescape=True),
-            Exams.exam_level.contains(text, autoescape=True),
-            Campus.name.contains(text, autoescape=True),
-            Campus.address.contains(text, autoescape=True),
-            Users.first_name.contains(text, autoescape=True),
-            Users.last_name.contains(text, autoescape=True),
-        ))
+        for word in text.split():
+            query = query.where(or_(
+                Exams.exam_name.contains(word, autoescape=True),
+                Exams.subject.contains(word, autoescape=True),
+                Exams.exam_level.contains(word, autoescape=True),
+                Campus.name.contains(word, autoescape=True),
+                Campus.address.contains(word, autoescape=True),
+                Users.first_name.contains(word, autoescape=True),
+                Users.last_name.contains(word, autoescape=True),
+            ))
 
     # Status: Active, Cancelled or Complete [Session OR Registration]
     session_status = request.args.get("session_status", "").strip()
@@ -287,7 +308,7 @@ def proctor_history():
 
 # Turn each row into a plain dictionary that jsonify can send to the browser
     session_history = []
-    for exam_session, registration, exam, room, campus, student in db.session.execute(query).all():
+    for exam_session, registration, exam, room, campus, student, taken_count in db.session.execute(query).all():
         session_history.append({
             "session_id": exam_session.session_id,
             "subject": exam.subject,
@@ -301,20 +322,27 @@ def proctor_history():
             "building": room.building,
             "room_num": room.room_num,
 
-            # 
+            # seats: the session's capacity, how many are taken, and whether the session itself is
+            # Active, Cancelled or Complete (the faculty report page shows these)
+            "capacity": exam_session.capacity,
+            "taken": taken_count,
+            "session_status": exam_session.status,
+
+            # the student on this row (None when the session has no registrations yet)
             "last_name": student.last_name if student else None,
             "first_name": student.first_name if student else None,
+            "email": student.email if student else None,
             "registration_status": registration.status if registration else None,
             "registered_at": (
                 registration.registered_at.isoformat()
-                if registration and registration.registered_at else None,
-                )
+                if registration and registration.registered_at else None
+            ),
         })
 
     return jsonify(sessions=session_history, count=len(session_history))
 
 
-@api.route("/faculty-report/<int:session_id>/cancel", methods=["POST"])
+@api.route("/faculty-report/<int:exam_session_id>/cancel", methods=["POST"])
 @role_required('Faculty')
 def cancel_session(exam_session_id):
     """Cancel one of the signed-in student's reservations."""
@@ -455,12 +483,14 @@ def find_exam():
     # base query: search exam names, subject, and level
     query = db.select(Exams).limit(20)
     if search:
-            # autoescape=True treats % and _ in the search text as plain characters
-            query = query.where(or_(
-                Exams.subject.contains(search, autoescape=True),
-                Exams.exam_level.contains(search, autoescape=True),
-                Exams.exam_name.contains(search, autoescape=True),
-            ))
+            # Every word typed must match the subject, level or name, so "ENG 101" finds subject ENG
+            # with level 101. autoescape=True treats % and _ in the search text as plain characters
+            for word in search.split():
+                query = query.where(or_(
+                    Exams.subject.contains(word, autoescape=True),
+                    Exams.exam_level.contains(word, autoescape=True),
+                    Exams.exam_name.contains(word, autoescape=True),
+                ))
 
     query = query.order_by(
         Exams.subject.asc(),

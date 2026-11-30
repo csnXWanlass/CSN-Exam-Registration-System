@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 
-{% block title %}Log in | CSN Exam Registration Portal{% endblock %}
+{% block title %}Log In | CSN Exam Registration Portal{% endblock %}
 
 {% block content %}
   <section class="form-page">
-    <h1>Log in</h1>
+    <h1>Log In</h1>
     <p class="lead">Use the CSN email and password you registered with.</p>
 
     <form id="login-form" novalidate>
-      <label for="email">CSN email</label>
+      <label for="email">CSN Email</label>
       <input id="email" name="email" type="email" autocomplete="email" required>
 
       <label for="password">Password (10-digit ID)</label>
@@ -18,7 +18,7 @@
       <div id="form-errors" class="form-errors" role="alert" hidden></div>
       <div id="form-status" class="form-status" role="status" hidden></div>
 
-      <button class="btn btn-primary" type="submit">Log in</button>
+      <button class="btn btn-primary" type="submit">Log In</button>
     </form>
 
     <p class="form-alt">New here? <a href="{{ url_for('register_page') }}">Create an account</a></p>
@@ -65,7 +65,8 @@
 
       if (res.ok) {                                      // 200 OK
         showStatus((body && body.message) || 'Logged in');
-        setTimeout(() => { window.location.href = "{{ url_for('exam_selection') }}"; }, 1000);
+        // Everyone lands on the welcome page after logging in; its buttons depend on the role
+        setTimeout(() => { window.location.href = "{{ url_for('Index') }}"; }, 1000);
       } else if (res.status === 400 && Array.isArray(body)) {   // Pydantic validation errors
         showErrors(body.map(e => `${e.loc.join('.')}: ${e.msg}`));
       } else if (body && body.error) {                   // 401: {error: "..."}

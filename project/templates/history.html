@@ -1,21 +1,39 @@
+{# ================================================================
+   My reservations: the signed-in student's exam reservations, laid out like the faculty
+   Reports page: a filter bar, then one table row per reservation.
+
+   Each row shows the date, time, exam, location and status. Active reservations have a
+   Cancel reservation button, which opens a confirmation popup first.
+
+   The page itself is served by history_page() in app.py, which passes in NO data.
+   Everything on the page is loaded by the JavaScript at the bottom from the API:
+     GET  /api/registrations                       the reservations (with the filters)
+     POST /api/registrations/<id>/cancel           cancel one reservation
+   ================================================================ #}
+
+{# Use the shared page layout from base.html #}
 {% extends "base.html" %}
 
-{% block title %}My reservations{% endblock %}
+{# Text shown in the browser tab #}
+{% block title %}My Reservations{% endblock %}
 
+{# Everything below is inserted into the content area of base.html #}
 {% block content %}
-<section class="history">
-  <h1>My reservations</h1>
-  <p class="history__intro">Search the exams you have booked. Leave everything blank to see them all.</p>
 
-  <form class="history__form" id="history-form">
-    <div class="history__field">
-      <label for="q">Exam name, subject or level</label>
-      <input type="search" id="q" name="q" class = "field-control" placeholder="For example: CIT or 260">
+<section class="report">
+  <h1>My Reservations</h1>
+  <p class="report__intro">Search the exams you have booked. Leave everything blank to see them all.</p>
+
+  {# FILTER BAR. The dropdown and dates update the list as soon as they change; the search box updates as you type. #}
+  <form class="report__filters" id="history-form" autocomplete="off">
+    <div class="report__field report__field--wide">
+      <label for="q">Search</label>
+      <input type="search" id="q" name="q" placeholder="Exam name, subject, level or campus (for example CIT 260)">
     </div>
 
-    <div class="history__field">
+    <div class="report__field">
       <label for="status">Status</label>
-      <select id="status" name="status" class="field-control">
+      <select id="status" name="status">
         <option value="">Any status</option>
         <option value="Active">Active</option>
         <option value="Cancelled">Cancelled</option>
@@ -23,36 +41,67 @@
       </select>
     </div>
 
-    <div class="history__field">
-      <label for="date_from">Exam date from</label>
-      <input type="date" id="date_from" name="date_from" class = "field-control" >
+    <div class="report__field">
+      <label for="date_from">Exam Date From</label>
+      <input type="date" id="date_from" name="date_from">
     </div>
 
-    <div class="history__field">
-      <label for="date_to">Exam date to</label>
-      <input type="date" id="date_to" name="date_to" class = "field-control" >
+    <div class="report__field">
+      <label for="date_to">Exam Date To</label>
+      <input type="date" id="date_to" name="date_to">
     </div>
 
-    <div class="history__buttons">
-      <button type="submit" class="history__search">Search</button>
-      <button type="button" class="history__clear" id="history-clear">Clear</button>
+    <div class="report__buttons">
+      <button type="submit" class="report__search">Search</button>
+      <button type="button" class="report__clear" id="history-clear">Clear</button>
     </div>
   </form>
 
-  {# Screen readers announce changes here (result counts and errors) #}
-  <p class="history__message" id="history-message" role="status" aria-live="polite"></p>
+  {# Loading, error, and result-count messages go here. role="status" makes screen readers announce changes. #}
+  <p class="report__status" id="history-message" role="status" aria-live="polite">Loading your reservations...</p>
 
-  <ul class="history__items" id="history-items"></ul>
+  {# The JavaScript fills the table body with one row per reservation #}
+  <div class="table-wrap">
+    <table class="data-table report__table" id="history-table" hidden>
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col">Time</th>
+          <th scope="col">Exam</th>
+          <th scope="col">Location</th>
+          <th scope="col">Status</th>
+          <th scope="col"><span class="visually-hidden">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody id="history-items"></tbody>
+    </table>
+  </div>
 </section>
 
-<style>
-  /* Everything is scoped under .history so it won't fight your site CSS.
-     Form inputs, dropdowns, and labels come from the shared rules in style.css. */
-  .history { max-width: 56rem; margin: 0 auto; padding: 1.5rem 1rem; }
-  .history h1 { font-size: clamp(1.8rem, 4vw, 2.4rem); }
-  .history__intro { margin-top: 0.75rem; color: var(--ink-soft); }
+{# Cancel confirmation popup. One dialog, reused for every reservation; askConfirm() in the script fills it in. #}
+<dialog class="confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-title">
+  <form method="dialog" class="confirm-dialog__body">
+    <h2 class="confirm-dialog__title" id="confirm-title"></h2>
+    <p class="confirm-dialog__exam" id="confirm-exam"></p>
+    <p class="confirm-dialog__detail" id="confirm-detail"></p>
+    <div class="confirm-dialog__actions">
+      <button type="submit" value="no" class="confirm-dialog__keep" id="confirm-no"></button>
+      <button type="submit" value="yes" class="confirm-dialog__danger" id="confirm-yes"></button>
+    </div>
+  </form>
+</dialog>
 
-  .history__form {
+<style>
+  /* Everything is scoped under .report / .confirm-dialog so it won't fight your site CSS.
+     This is the same look as the faculty Reports page.
+     Colors come from the variables in style.css (--brand, --line, and so on). */
+
+  .report { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1rem; }
+  .report h1 { font-size: clamp(1.8rem, 4vw, 2.4rem); }
+  .report__intro { margin-top: 0.75rem; color: var(--ink-soft); }
+
+  /* The filter bar: boxed, and the fields flow into as many columns as fit */
+  .report__filters {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
     gap: 1rem 1.5rem;
@@ -62,11 +111,26 @@
     border: 1px solid var(--line);
     border-radius: 4px;
   }
-  .history__field { display: grid; gap: 0.3rem; align-content: start; }
+  .report__field { display: grid; gap: 0.3rem; align-content: start; }
+  .report__field--wide { grid-column: 1 / -1; }
+  .report__field label { font-weight: 700; }
+  .report__field input,
+  .report__field select {
+    width: 100%;
+    min-width: 0;
+    font: inherit;
+    padding: 0.55rem 0.7rem;
+    border: 2px solid var(--line);
+    border-radius: 4px;
+    background: var(--white);
+    color: var(--ink);
+  }
+  .report__field input:focus-visible,
+  .report__field select:focus-visible { border-color: var(--brand); }
 
-  .history__buttons { display: flex; gap: 0.75rem; align-items: end; }
-  .history__search,
-  .history__clear {
+  .report__buttons { display: flex; gap: 0.75rem; align-items: end; }
+  .report__search,
+  .report__clear {
     font: inherit;
     font-weight: 700;
     padding: 0.6rem 1.4rem;
@@ -74,89 +138,138 @@
     border: 2px solid var(--brand);
     cursor: pointer;
   }
-  .history__search { background: var(--brand); color: var(--white); }
-  .history__search:hover { background: var(--brand-dark); border-color: var(--brand-dark); }
-  .history__clear { background: transparent; color: var(--brand); }
-  .history__clear:hover { background: var(--white); }
+  .report__search { background: var(--brand); color: var(--white); }
+  .report__search:hover { background: var(--brand-dark); border-color: var(--brand-dark); }
+  .report__clear { background: transparent; color: var(--brand); }
+  .report__clear:hover { background: var(--white); }
 
-  .history__message { margin: 1.25rem 0 0; min-height: 1.6em; color: var(--ink-soft); }
-  .history__message--error {
+  .report__status { margin: 1.25rem 0 0; min-height: 1.6em; color: var(--ink-soft); }
+  .report__status--error {
     padding: 0.75rem 1rem;
     background: #fdeceb;
     border-left: 4px solid #b3261e;
     color: #7a1a14;
   }
 
-  .history__items { list-style: none; margin: 0.5rem 0 0; padding: 0; }
-  .history-entry {
-    display: grid;
-    grid-template-columns: 1fr 13rem;  /* fixed side column keeps every row's facts lined up */
-    gap: 1rem 2rem;
-    padding: 1.25rem 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .history-entry:first-child { border-top: 1px solid var(--line); }
-  .history-entry__name { margin: 0 0 0.75rem; font-size: 1.25rem; }
+  /* The table (the base look comes from .data-table in style.css) */
+  .report .table-wrap { position: relative; }   /* keeps the visually-hidden header text inside the scrolling box */
+  .report__table[hidden] { display: none; }     /* makes the hidden attribute win over any other display rule */
+  .report__table { margin-top: 0; }
+  .report__table td { vertical-align: top; }
+  .report__table .cell-main { font-weight: 700; }
+  .report__table .cell-sub { display: block; font-size: 0.9rem; color: var(--ink-soft); }
+  .report__table .cell-nowrap { white-space: nowrap; }
 
-  .history-entry__facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-    gap: 0.6rem 1.5rem;
-    margin: 0;
-  }
-  .history-entry__facts dt { font-size: 0.85rem; opacity: 0.7; }
-  .history-entry__facts dd { margin: 0; font-weight: 600; }
-
-  .history-entry__side { align-self: start; text-align: right; }
-  .history-badge {
+  /* Status badges */
+  .report-badge {
     display: inline-block;
-    padding: 0.25rem 0.8rem;
+    padding: 0.15rem 0.7rem;
     border-radius: 999px;
     font-weight: 700;
-    font-size: 0.9rem;
+    font-size: 0.85rem;
     border: 1px solid transparent;
   }
-  .history-badge--Active    { background: #e8f3ea; color: #1b4d1f; border-color: #2e7d32; }
-  .history-badge--Cancelled { background: #fdeceb; color: #7a1a14; border-color: #b3261e; }
-  .history-badge--Complete  { background: #e6ecf7; color: var(--brand-dark); border-color: var(--brand); }
-  .history-entry__booked { margin: 0.5rem 0 0; font-size: 0.85rem; color: var(--ink-soft); }
+  .report-badge--Active    { background: #e8f3ea; color: #1b4d1f; border-color: #2e7d32; }
+  .report-badge--Cancelled { background: #fdeceb; color: #7a1a14; border-color: #b3261e; }
+  .report-badge--Complete  { background: #e6ecf7; color: var(--brand-dark); border-color: var(--brand); }
 
   /* Cancel button: red outline so it reads as a "careful" action */
-  .history-entry__cancel {
-    margin-top: 0.75rem;
+  .report-cancel {
     font: inherit;
     font-weight: 700;
-    padding: 0.45rem 1rem;
+    padding: 0.4rem 0.9rem;
     border-radius: 4px;
     border: 2px solid #b3261e;
     background: transparent;
     color: #7a1a14;
     cursor: pointer;
+    white-space: nowrap;
   }
-  .history-entry__cancel:hover { background: #fdeceb; }
-  .history-entry__cancel:disabled { opacity: 0.6; cursor: default; }
+  .report-cancel:hover { background: #fdeceb; }
+  .report-cancel:disabled { opacity: 0.6; cursor: default; }
 
-  @media (max-width: 600px) {
-    .history-entry { grid-template-columns: 1fr; }
-    .history-entry__side { text-align: left; }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
+
+  /* Visible outline when navigating with the keyboard (Tab key) */
+  .report-cancel:focus-visible,
+  .report__search:focus-visible,
+  .report__clear:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+
+  /* Cancel confirmation popup */
+  .confirm-dialog {
+    width: min(26rem, calc(100vw - 2rem));
+    padding: 0;                       /* padding lives on the form, so a click on the dialog itself means a click outside */
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--white);
+    color: var(--ink);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+  }
+  .confirm-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+  .confirm-dialog__body { padding: 1.25rem 1.5rem 1.5rem; }
+  .confirm-dialog__title { margin: 0 0 0.75rem; font-size: 1.2rem; }
+  .confirm-dialog__exam { margin: 0 0 0.35rem; font-weight: 700; }
+  .confirm-dialog__detail { margin: 0; color: var(--ink-soft); }
+  .confirm-dialog__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; }
+  .confirm-dialog__actions button { font: inherit; font-weight: 700; padding: 0.6rem 1.2rem; border-radius: 4px; cursor: pointer; }
+  .confirm-dialog__keep { background: transparent; color: var(--brand); border: 2px solid var(--brand); }
+  .confirm-dialog__keep:hover { background: var(--paper); }
+  .confirm-dialog__danger { background: #b3261e; color: var(--white); border: 2px solid #b3261e; }
+  .confirm-dialog__danger:hover { background: #8f1d17; border-color: #8f1d17; }
+  .confirm-dialog__actions button:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
 </style>
 
 <script>
-  // Runs in the browser. When the form is submitted, ask Flask for the student's
-  // reservations (GET /api/registrations with the filters in the web address),
-  // then build one list item per reservation from the JSON that comes back.
+  // ================================================================
+  // Runs in the browser. Asks Flask for the student's reservations (GET /api/registrations
+  // with the filters in the web address), then builds one table row per reservation from the
+  // JSON that comes back. Also handles the Cancel reservation button.
+  // ================================================================
 
   const form = document.getElementById('history-form');
-  const list = document.getElementById('history-items');
+  const table = document.getElementById('history-table');
+  const body = document.getElementById('history-items');
   const message = document.getElementById('history-message');
+  const dialog = document.getElementById('confirm-dialog');
 
-  // "2026-10-14" -> "Wednesday, October 14, 2026".
+  // ---------- helpers ----------
+
+  // Small helper that builds an element: h('td', {class: 'x'}, child, 'text', ...).
+  // append() turns strings into plain text, so nothing from the database is ever treated as HTML.
+  function h(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs || {})) {
+      if (value === false || value === null || value === undefined) continue;
+      node.setAttribute(name, value === true ? '' : value);
+    }
+    for (const child of children) {
+      if (child === null || child === undefined || child === false) continue;
+      node.append(child);
+    }
+    return node;
+  }
+
+  // "2026-10-14" -> "Wednesday, October 14, 2026" (used in the popup).
   // The date is split by hand because new Date("2026-10-14") is read as UTC and can show the day before.
   function formatDate(text) {
     const [year, month, day] = text.split('-').map(Number);
     return new Date(year, month - 1, day).toLocaleDateString('en-US', {
       weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+    });
+  }
+
+  // "2026-10-14" -> "Wed, Oct 14, 2026" (used in the table)
+  function shortDate(text) {
+    const [year, month, day] = text.split('-').map(Number);
+    return new Date(year, month - 1, day).toLocaleDateString('en-US', {
+      weekday: 'short', year: 'numeric', month: 'short', day: 'numeric',
     });
   }
 
@@ -168,128 +281,146 @@
     return twelveHour + ':' + String(minutes).padStart(2, '0') + ' ' + suffix;
   }
 
-  // Makes one <div><dt>label</dt><dd>value</dd></div> row for the facts list.
-  // textContent (not innerHTML) is used everywhere so exam text can never run as HTML.
-  function fact(label, value) {
-    const row = document.createElement('div');
-    const dt = document.createElement('dt');
-    const dd = document.createElement('dd');
-    dt.textContent = label;
-    dd.textContent = value;
-    row.append(dt, dd);
-    return row;
+  function showMessage(text, isError) {
+    message.textContent = text;
+    message.classList.toggle('report__status--error', Boolean(isError));
   }
 
-  // Builds the <li> for one reservation
-  function buildEntry(item) {
-    const li = document.createElement('li');
-    li.className = 'history-entry';
+  // ---------- the confirmation popup ----------
 
-    const main = document.createElement('div');
-    const name = document.createElement('h2');
-    name.className = 'history-entry__name';
-    name.textContent = item.exam_name;
-
-    const facts = document.createElement('dl');
-    facts.className = 'history-entry__facts';
-    facts.append(
-      fact('Subject', item.subject),
-      fact('Level', item.exam_level || 'None'),
-      fact('Date', formatDate(item.session_date)),
-      fact('Time', formatTime(item.session_time)),
-      fact('Campus', item.campus),
-      fact('Building', item.building),
-      fact('Room', item.room_num),
-      fact('Address', item.address),
-    );
-    main.append(name, facts);
-
-    const side = document.createElement('div');
-    side.className = 'history-entry__side';
-    const badge = document.createElement('span');
-    badge.className = 'history-badge history-badge--' + item.status;
-    badge.textContent = item.status;
-    side.append(badge);
-    if (item.registered_at) {
-      const booked = document.createElement('p');
-      booked.className = 'history-entry__booked';
-      booked.textContent = 'Booked ' + new Date(item.registered_at).toLocaleDateString('en-US', {
-        year: 'numeric', month: 'short', day: 'numeric',
-      });
-      side.append(booked);
+  // Shows the popup and waits for the answer.
+  // Returns a promise that is true if the student pressed the red button, and false for the other
+  // button, the Esc key, or a click outside the popup. Nothing is sent to Flask until it is true.
+  function askConfirm(title, exam, detail, yesLabel, noLabel) {
+    // Very old browsers have no <dialog>: fall back to the browser's own box
+    if (typeof dialog.showModal !== 'function') {
+      return Promise.resolve(window.confirm(title + ' ' + exam));
     }
+    return new Promise(function (resolve) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-exam').textContent = exam;
+      document.getElementById('confirm-detail').textContent = detail;
+      document.getElementById('confirm-yes').textContent = yesLabel;
+      document.getElementById('confirm-no').textContent = noLabel;
+      dialog.returnValue = '';   // forget the answer from last time
+      // { once: true } removes the listener after it runs, so answers never pile up
+      dialog.addEventListener('close', function () {
+        resolve(dialog.returnValue === 'yes');
+      }, { once: true });
+      dialog.showModal();
+    });
+  }
+
+  // A click on the dark area around the popup works like the "keep" button
+  dialog.addEventListener('click', function (event) {
+    if (event.target === dialog) dialog.close('no');
+  });
+
+  // ---------- building the table ----------
+
+  // Builds the <tr> for one reservation
+  function buildRow(item) {
+    const level = item.exam_level ? ' ' + item.exam_level : '';
+
+    // "Booked Nov 10, 2026" under the status badge, when the database has the booking time
+    const booked = item.registered_at
+      ? 'Booked ' + new Date(item.registered_at).toLocaleDateString('en-US',
+          { year: 'numeric', month: 'short', day: 'numeric' })
+      : null;
 
     // Only Active reservations can be cancelled
+    let cancel = null;
     if (item.status === 'Active') {
-      const cancel = document.createElement('button');
-      cancel.type = 'button';
-      cancel.className = 'history-entry__cancel';
-      cancel.textContent = 'Cancel reservation';
-      // Screen readers read this instead of the text, so each button says which exam it is for
-      cancel.setAttribute('aria-label', 'Cancel reservation for ' + item.exam_name);
+      cancel = h('button', { type: 'button', class: 'report-cancel',
+                             // Screen readers read this instead of the text, so each button says which exam it is for
+                             'aria-label': 'Cancel reservation for ' + item.exam_name }, 'Cancel Reservation');
       cancel.addEventListener('click', function () {
         cancelReservation(item, cancel);
       });
-      side.append(cancel);
     }
 
-    li.append(main, side);
-    return li;
+    return h('tr', { class: 'report-row' },
+      h('td', { class: 'cell-nowrap' }, shortDate(item.session_date)),
+      h('td', { class: 'cell-nowrap' }, formatTime(item.session_time)),
+      h('td', null,
+        h('span', { class: 'cell-main' }, item.exam_name),
+        h('span', { class: 'cell-sub' }, item.subject + level)),
+      h('td', null,
+        h('span', { class: 'cell-main' }, item.campus),
+        h('span', { class: 'cell-sub' }, 'Building ' + item.building + ', Room ' + item.room_num),
+        h('span', { class: 'cell-sub' }, item.address)),
+      h('td', null,
+        h('span', { class: 'report-badge report-badge--' + item.status }, item.status),
+        booked && h('span', { class: 'cell-sub' }, booked)),
+      h('td', null, cancel));
   }
 
-  function showMessage(text, isError) {
-    message.textContent = text;
-    message.classList.toggle('history__message--error', Boolean(isError));
-  }
+  // ---------- loading from the API ----------
 
-  // Asks Flask for the reservations that match the form and fills in the list
+  // used to ignore an old answer that arrives after a newer search was started
+  let latestRequest = 0;
+
+  // Asks Flask for the reservations that match the form and fills in the table
   async function search() {
+    const thisRequest = ++latestRequest;
+
     // Only send the filters the student actually filled in
     const params = new URLSearchParams();
     new FormData(form).forEach(function (value, key) {
-      if (value) params.set(key, value);
+      const text = String(value).trim();
+      if (text) params.set(key, text);
     });
 
-    list.replaceChildren();
     showMessage('Searching...', false);
 
     try {
       const response = await fetch('/api/registrations?' + params.toString());
+      if (thisRequest !== latestRequest) return;
 
       if (response.status === 401) {  // logged out: send them to the home page
         window.location.href = "{{ url_for('Index') }}";
         return;
       }
 
-      const result = await response.json();
+      const result = await response.json().catch(function () { return {}; });
 
       if (!response.ok) {  // 400 (bad filter) or 403 (faculty): show the message Flask sent
+        table.hidden = true;
         showMessage(result.error || 'Something went wrong. Please try again.', true);
         return;
       }
 
+      body.replaceChildren(...result.registrations.map(buildRow));
+      table.hidden = result.count === 0;
+
       if (result.count === 0) {
         showMessage('No reservations match your search.', false);
-        return;
+      } else {
+        showMessage(result.count + (result.count === 1 ? ' reservation found.' : ' reservations found.'), false);
       }
-
-      showMessage(result.count + (result.count === 1 ? ' reservation found.' : ' reservations found.'), false);
-      result.registrations.forEach(function (item) {
-        list.append(buildEntry(item));
-      });
     } catch (error) {
+      if (thisRequest !== latestRequest) return;
+      table.hidden = true;
       showMessage('Could not reach the server. Please try again.', true);
     }
   }
+
+  // ---------- cancelling a reservation ----------
 
   // Cancels one reservation: ask first, send the cancel request to Flask,
   // then reload the list so the row shows its new status.
   async function cancelReservation(item, button) {
     // Ask first so a stray click can't cancel an exam
     const when = formatDate(item.session_date) + ' at ' + formatTime(item.session_time);
-    if (!window.confirm('Cancel your reservation for ' + item.exam_name + ' on ' + when + '?')) {
-      return;
-    }
+    const where = item.campus + ', Building ' + item.building + ', Room ' + item.room_num;
+    const confirmed = await askConfirm(
+      'Cancel This Reservation?',
+      item.exam_name,
+      when + ' · ' + where + '. Your seat will be released for other students.',
+      'Yes, Cancel It',
+      'Keep It'
+    );
+    if (!confirmed) return;
 
     button.disabled = true;  // prevents double-clicks while waiting
 
@@ -303,7 +434,7 @@
         return;
       }
 
-      const result = await response.json();
+      const result = await response.json().catch(function () { return {}; });
 
       if (!response.ok) {  // 404, 409 and so on: show the message Flask sent
         showMessage(result.error || 'Something went wrong. Please try again.', true);
@@ -314,16 +445,30 @@
       // Reload the list with the same filters, then confirm what happened.
       // The message is set after the reload because the reload writes its own message.
       await search();
-      showMessage(result.message, false);
+      showMessage(result.message || 'Reservation cancelled.', false);
     } catch (error) {
       showMessage('Could not reach the server. Please try again.', true);
       button.disabled = false;
     }
   }
 
+  // ---------- events ----------
+
   form.addEventListener('submit', function (event) {
     event.preventDefault();  // stay on the page instead of reloading it
     search();
+  });
+
+  // The dropdown and the dates search as soon as they change
+  document.getElementById('status').addEventListener('change', search);
+  document.getElementById('date_from').addEventListener('change', search);
+  document.getElementById('date_to').addEventListener('change', search);
+
+  // The search box waits for a short pause in typing, so it isn't asking the server on every keystroke
+  let typingTimer = null;
+  document.getElementById('q').addEventListener('input', function () {
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(search, 350);
   });
 
   document.getElementById('history-clear').addEventListener('click', function () {

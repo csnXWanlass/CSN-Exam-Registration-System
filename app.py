@@ -3,7 +3,8 @@ from flask import render_template, request, jsonify, session, redirect, url_for
 from flask_login import current_user
 from pydantic import ValidationError
 from functools import wraps # adds a wrapper so we can redirect if not logged in
-from sqlalchemy import func, and_
+from datetime import datetime
+from sqlalchemy import func, and_, or_
 from sqlalchemy.exc import SQLAlchemyError
 # import secrets -- UNUSED
 
@@ -179,6 +180,14 @@ def exam_selection():
         )
     ).all())
 
+    # Sessions that have already started are never offered. (They are also marked Complete by
+    # complete_past_sessions() in project/__init__.py; this keeps them out right away.)
+    now = datetime.now()
+    not_started = or_(
+        Sessions.session_date > now.date(),
+        and_(Sessions.session_date == now.date(), Sessions.session_time > now.time()),
+    )
+
     # creates an query to be executed below
     query = (
         db.select(
@@ -202,8 +211,8 @@ def exam_selection():
                 Registrations.status == 'Active',
             ),
         )
-        # Cancelled sessions are never offered to students
-        .where(Sessions.status == 'Active')
+        # Cancelled, Complete and already-started sessions are never offered to students
+        .where(Sessions.status == 'Active', not_started)
         .group_by(Sessions.session_id)
         .order_by(
             Exams.subject.asc(),
@@ -251,6 +260,13 @@ def exam_registration():
     ).scalar_one_or_none()  # return a single Sessions object as exam_session if found
     if exam_session is None:
         return fail('Session not found.', 404)
+
+    # CHECK THE SESSION IS STILL OPEN #
+    # A session that was cancelled, completed, or has already started can't be booked,
+    # even if someone sends the request without using the page.
+    session_start = datetime.combine(exam_session.session_date, exam_session.session_time)
+    if exam_session.status != 'Active' or session_start <= datetime.now():
+        return fail('This session is no longer open for registration.', 409)
 
     # CHECK SITE SESSION #
     user = get_current_user()
